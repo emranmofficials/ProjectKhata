@@ -1,0 +1,363 @@
+<form class="flex flex-col gap-space-lg px-gutter pt-space-sm" id="createProjectForm" onsubmit="event.preventDefault(); handleFormSubmit();">
+  <!-- SECTION 1: Project Basic Information -->
+  <section class="bg-surface-container-lowest rounded-2xl p-space-md shadow-sm border border-outline-variant/40 flex flex-col gap-space-md">
+    <div class="flex items-center justify-between pb-space-xs border-b border-surface-variant/40">
+      <div class="flex items-center gap-2.5">
+        <div class="w-10 h-10 rounded-xl bg-primary-fixed flex items-center justify-center text-on-primary-fixed shadow-xs">
+          <span class="material-symbols-outlined text-[22px]" style="font-variation-settings: 'FILL' 1;">apartment</span>
+        </div>
+        <div>
+          <h2 class="font-headline-sm text-headline-sm text-primary font-bold">১. প্রজেক্টের মৌলিক তথ্য</h2>
+          <p class="font-body-sm text-body-sm text-on-surface-variant">নির্মাণ সাইটের প্রারম্ভিক বিবরণ</p>
+        </div>
+      </div>
+      <span class="font-label-sm text-label-sm text-error bg-error-container/50 px-2.5 py-0.5 rounded-full font-semibold border border-error/20">* আবশ্যক</span>
+    </div>
+
+    <!-- Field: Project Name -->
+    <div class="flex flex-col gap-1.5">
+      <label class="flex items-center justify-between font-label-lg text-label-lg text-on-surface" for="projectName">
+        <span>প্রজেক্টের নাম <span class="text-error font-bold">*</span></span>
+        <span class="material-symbols-outlined text-[18px] text-secondary opacity-0 transition-opacity" id="nameValidIcon">check_circle</span>
+      </label>
+      <div class="relative flex items-center">
+        <span class="material-symbols-outlined absolute left-3.5 text-on-surface-variant text-[20px] pointer-events-none">business</span>
+        <input class="w-full h-[52px] pl-11 pr-4 bg-surface rounded-xl font-body-md text-body-md text-on-surface placeholder:text-on-surface-variant/60 focus:bg-surface-container-lowest border border-outline-variant/40 focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none transition-all shadow-xs" id="projectName" name="projectName" oninput="validateField(this, 'nameValidIcon')" placeholder="যেমন: রূপায়ন টাওয়ার রেসিডেন্সিয়াল" required="" type="text"/>
+      </div>
+    </div>
+
+    <!-- Field: Site Location with interactive map helper -->
+    <div class="flex flex-col gap-1.5">
+      <div class="flex items-center justify-between">
+        <label class="font-label-lg text-label-lg text-on-surface" for="siteLocation">সাইটের অবস্থান বা পূর্ণ ঠিকানা <span class="text-error font-bold">*</span></label>
+        <button class="text-label-sm text-primary hover:text-primary-container active:scale-95 flex items-center gap-1 font-semibold px-2 py-0.5 rounded-lg bg-primary-fixed/30 hover:bg-primary-fixed/50 transition-all border border-primary/20" type="button">
+          <span class="material-symbols-outlined text-[16px]">map</span>+ ম্যাপ থেকে লোকেশন নিন
+        </button>
+      </div>
+      <div class="relative flex items-start">
+        <span class="material-symbols-outlined absolute left-3.5 top-3.5 text-on-surface-variant text-[20px] pointer-events-none">location_on</span>
+        <textarea class="w-full min-h-[58px] pl-11 pr-4 py-3 bg-surface rounded-xl font-body-md text-body-md text-on-surface placeholder:text-on-surface-variant/60 focus:bg-surface-container-lowest border border-outline-variant/40 focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none transition-all resize-none shadow-xs" id="siteLocation" name="siteLocation" oninput="validateField(this, 'locationValidIcon')" placeholder="যেমন: প্লট-৪৮, ব্লক-ডি, বসুন্ধরা আ/এ, ঢাকা" required="" rows="2"></textarea>
+      </div>
+    </div>
+
+    <!-- Field: Project Type Chips -->
+    <div class="flex flex-col gap-2">
+      <label class="font-label-lg text-label-lg text-on-surface">প্রজেক্টের ধরণ বা ক্যাটাগরি</label>
+      <div class="flex flex-wrap gap-2" id="projectTypeChips">
+        <button class="px-3.5 py-1.5 rounded-full text-label-sm font-semibold bg-primary text-on-primary shadow-xs transition-all ring-1 ring-primary" onclick="selectChip(this)" type="button">আবাসিক ভবন</button>
+        <button class="px-3.5 py-1.5 rounded-full text-label-sm font-medium bg-surface text-on-surface border border-outline-variant/40 hover:bg-surface-container transition-all" onclick="selectChip(this)" type="button">বাণিজ্যিক টাওয়ার</button>
+        <button class="px-3.5 py-1.5 rounded-full text-label-sm font-medium bg-surface text-on-surface border border-outline-variant/40 hover:bg-surface-container transition-all" onclick="selectChip(this)" type="button">রাস্তা ও সেতু</button>
+        <button class="px-3.5 py-1.5 rounded-full text-label-sm font-medium bg-surface text-on-surface border border-outline-variant/40 hover:bg-surface-container transition-all" onclick="selectChip(this)" type="button">সংস্কার / ইন্টেরিয়র</button>
+      </div>
+    </div>
+
+    <!-- Field: Contract / Work Basis Type Selection -->
+    <div class="flex flex-col gap-2 mt-space-xs">
+      <div class="flex items-center justify-between">
+        <label class="font-label-lg text-label-lg text-on-surface">চুক্তির ধরণ বা কাজের ভিত্তি <span class="text-error font-bold">*</span></label>
+        <span class="font-label-sm text-label-sm text-on-surface-variant font-normal">হিসাব ও বিলিং পদ্ধতি</span>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-2" id="contractTypeContainer">
+        <!-- Option 1: SFT based (Selected) -->
+        <div class="flex items-center gap-3 p-space-sm rounded-xl border-2 border-primary bg-primary-fixed/25 cursor-pointer transition-all shadow-xs relative">
+          <div class="w-9 h-9 rounded-lg bg-primary text-on-primary flex items-center justify-center shrink-0 shadow-xs">
+            <span class="material-symbols-outlined text-[20px]" style="font-variation-settings: 'FILL' 1;">square_foot</span>
+          </div>
+          <div class="flex flex-col min-w-0 flex-1">
+            <span class="font-label-lg text-label-lg text-primary font-bold leading-tight">স্কয়ার ফিট ভিত্তিক</span>
+            <span class="font-label-sm text-label-sm text-on-surface-variant">প্রতি বর্গফুট বা SFT দর অনুযায়ী</span>
+          </div>
+          <span class="material-symbols-outlined text-primary text-[20px]" style="font-variation-settings: 'FILL' 1;">check_circle</span>
+        </div>
+
+        <!-- Option 2: Fixed Lump-sum -->
+        <div class="flex items-center gap-3 p-space-sm rounded-xl border border-outline-variant/40 bg-surface hover:bg-surface-container cursor-pointer transition-all">
+          <div class="w-9 h-9 rounded-lg bg-surface-container flex items-center justify-center shrink-0 text-on-surface-variant">
+            <span class="material-symbols-outlined text-[20px]">contract</span>
+          </div>
+          <div class="flex flex-col min-w-0 flex-1">
+            <span class="font-label-lg text-label-lg text-on-surface font-semibold leading-tight">চুক্তি ভিত্তিক</span>
+            <span class="font-label-sm text-label-sm text-on-surface-variant">এককালীন লাম্পসাম ফিক্সড চুক্তি</span>
+          </div>
+        </div>
+
+        <!-- Option 3: Daily Wage -->
+        <div class="flex items-center gap-3 p-space-sm rounded-xl border border-outline-variant/40 bg-surface hover:bg-surface-container cursor-pointer transition-all">
+          <div class="w-9 h-9 rounded-lg bg-surface-container flex items-center justify-center shrink-0 text-on-surface-variant">
+            <span class="material-symbols-outlined text-[20px]">calendar_month</span>
+          </div>
+          <div class="flex flex-col min-w-0 flex-1">
+            <span class="font-label-lg text-label-lg text-on-surface font-semibold leading-tight">রোজ ভিত্তিক</span>
+            <span class="font-label-sm text-label-sm text-on-surface-variant">দৈনিক হাজিরা ও মজুরি অনুসারে</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Billing Configuration Panels -->
+      <div class="flex flex-col gap-3 mt-1">
+        <!-- Panel 1: SFT Configuration (Active State) -->
+        <div class="flex flex-col gap-2.5 p-space-sm bg-primary-fixed/15 border-2 border-primary/40 rounded-xl shadow-xs">
+          <div class="flex items-center justify-between pb-1 border-b border-primary/15">
+            <div class="flex items-center gap-1.5">
+              <span class="material-symbols-outlined text-primary text-[18px]">architecture</span>
+              <span class="font-label-md text-label-md text-primary font-bold">১. স্কয়ার ফিট কাজের দর ও আয়তন নির্ধারণ</span>
+            </div>
+            <span class="text-[11px] font-semibold bg-primary text-on-primary px-2.5 py-0.5 rounded-full shadow-xs">বর্তমান সক্রিয়</span>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+            <div class="flex flex-col gap-1">
+              <label class="font-label-sm text-label-sm text-on-surface font-semibold flex items-center justify-between">
+                <span>প্রতি SFT রেট বা রেট/দর (টাকা) <span class="text-error font-bold">*</span></span>
+              </label>
+              <div class="relative flex items-center">
+                <div class="absolute left-3 w-5 text-center font-bold text-label-md text-primary pointer-events-none">৳</div>
+                <input class="w-full h-11 pl-9 pr-14 bg-surface-container-lowest rounded-lg font-body-sm text-body-sm text-on-surface placeholder:text-on-surface-variant/60 border border-outline-variant/50 focus:border-primary focus:outline-none transition-all" placeholder="যেমন: ৪৫০" type="text" value="৪৫০"/>
+                <span class="absolute right-2.5 px-1.5 py-0.5 rounded bg-surface-container text-[11px] text-on-surface-variant font-semibold pointer-events-none">/ SFT</span>
+              </div>
+              <p class="text-[11px] text-on-surface-variant leading-tight">প্রতি স্কয়ার ফুট নির্মাণ বা চুক্তি দর</p>
+            </div>
+            <div class="flex flex-col gap-1">
+              <label class="font-label-sm text-label-sm text-on-surface font-semibold flex items-center justify-between">
+                <span>মোট আনুমানিক আয়তন / SFT পরিমাপ <span class="text-error font-bold">*</span></span>
+              </label>
+              <div class="relative flex items-center">
+                <span class="material-symbols-outlined absolute left-3 text-on-surface-variant text-[18px] pointer-events-none">straighten</span>
+                <input class="w-full h-11 pl-9 pr-24 bg-surface-container-lowest rounded-lg font-body-sm text-body-sm text-on-surface placeholder:text-on-surface-variant/60 border border-outline-variant/50 focus:border-primary focus:outline-none transition-all" placeholder="যেমন: ৫,০০০" type="text" value="৫,০০০"/>
+                <span class="absolute right-2.5 px-1.5 py-0.5 rounded bg-surface-container text-[11px] text-on-surface-variant font-semibold pointer-events-none">বর্গফুট / SFT</span>
+              </div>
+              <p class="text-[11px] text-on-surface-variant leading-tight">মোট কাজের ক্ষেত্রফল</p>
+            </div>
+          </div>
+          <div class="flex items-center justify-between px-3.5 py-2.5 bg-surface-container-lowest rounded-lg border border-primary/30 shadow-xs">
+            <div class="flex items-center gap-1.5 text-on-surface-variant text-[12px]">
+              <span class="material-symbols-outlined text-primary text-[18px]">calculate</span>
+              <span class="font-medium text-on-surface">স্বয়ংক্রিয় মোট চুক্তিমূল্য হিসাব:</span>
+            </div>
+            <div class="font-bold text-[15px] text-primary tracking-tight">৳ ২২,৫০,০০০</div>
+          </div>
+        </div>
+
+        <!-- Panel 2: Fixed Lump-sum Details (Secondary / Preview State) -->
+        <div class="flex flex-col gap-2.5 p-space-sm bg-surface-container-lowest border border-outline-variant/40 rounded-xl shadow-xs">
+          <div class="flex items-center justify-between pb-1 border-b border-surface-variant/30">
+            <div class="flex items-center gap-1.5">
+              <span class="material-symbols-outlined text-secondary text-[18px]">description</span>
+              <span class="font-label-md text-label-md text-on-surface font-bold">২. চুক্তি ভিত্তিক (ফিক্সড লাম্পসাম) বিবরণ</span>
+            </div>
+            <span class="text-[11px] font-medium bg-surface-container text-on-surface-variant px-2.5 py-0.5 rounded-full border border-surface-variant/40">বিকল্প পদ্ধতি</span>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+            <div class="flex flex-col gap-1">
+              <label class="font-label-sm text-label-sm text-on-surface font-medium flex items-center justify-between">
+                <span>মোট নির্ধারিত চুক্তি মূল্য (টাকা) <span class="text-error font-bold">*</span></span>
+              </label>
+              <div class="relative flex items-center">
+                <div class="absolute left-3 w-5 text-center font-bold text-label-md text-primary pointer-events-none">৳</div>
+                <input class="w-full h-10 pl-9 pr-3 bg-surface rounded-lg font-body-sm text-body-sm text-on-surface placeholder:text-on-surface-variant/60 border border-outline-variant/40 focus:border-primary focus:outline-none transition-all" placeholder="যেমন: ৩৫,০০,০০০" type="text" value="৩৫,০০,০০০"/>
+              </div>
+              <p class="text-[11px] text-on-surface-variant leading-tight">এককালীন মোট ফিক্সড বাজেট</p>
+            </div>
+            <div class="flex flex-col gap-1">
+              <label class="font-label-sm text-label-sm text-on-surface font-medium flex items-center justify-between">
+                <span>সাইনিং / অ্যাডভান্স বায়না পরিমাণ</span>
+                <span class="text-[11px] text-on-surface-variant font-normal">ঐচ্ছিক</span>
+              </label>
+              <div class="relative flex items-center">
+                <div class="absolute left-3 w-5 text-center font-bold text-label-md text-primary pointer-events-none">৳</div>
+                <input class="w-full h-10 pl-9 pr-3 bg-surface rounded-lg font-body-sm text-body-sm text-on-surface placeholder:text-on-surface-variant/60 border border-outline-variant/40 focus:border-primary focus:outline-none transition-all" placeholder="যেমন: ৫,০০,০০০" type="text" value="৫,০০,০০০"/>
+              </div>
+              <p class="text-[11px] text-on-surface-variant leading-tight">কাজের শুরুতে অগ্রিম গ্রহণ</p>
+            </div>
+          </div>
+          <div class="flex flex-col gap-1">
+            <label class="font-label-sm text-label-sm text-on-surface font-medium">পেমেন্ট কিস্তি বা শর্তাবলী (Milestone Terms)</label>
+            <div class="relative flex items-center">
+              <span class="material-symbols-outlined absolute left-3 text-on-surface-variant text-[18px] pointer-events-none">fact_check</span>
+              <input class="w-full h-10 pl-9 pr-3 bg-surface rounded-lg font-body-sm text-body-sm text-on-surface placeholder:text-on-surface-variant/60 border border-outline-variant/40 focus:border-primary focus:outline-none transition-all" placeholder="যেমন: ৩ কিস্তিতে প্রদেয়: ঢালাই ৩০%, গাঁথুনি ৪০%, ফিনিশিং ৩০%" type="text" value="৩ কিস্তিতে প্রদেয়: ঢালাই ৩০%, গাঁথুনি ৪০%, ফিনিশিং ৩০%"/>
+            </div>
+          </div>
+        </div>
+
+        <!-- Panel 3: Daily Wage Details (Secondary / Preview State) -->
+        <div class="flex flex-col gap-2.5 p-space-sm bg-surface-container-lowest border border-outline-variant/40 rounded-xl shadow-xs">
+          <div class="flex items-center justify-between pb-1 border-b border-surface-variant/30">
+            <div class="flex items-center gap-1.5">
+              <span class="material-symbols-outlined text-secondary text-[18px]">badge</span>
+              <span class="font-label-md text-label-md text-on-surface font-bold">৩. রোজ ভিত্তিক (দৈনিক লেবার হাজিরা) বিবরণ</span>
+            </div>
+            <span class="text-[11px] font-medium bg-surface-container text-on-surface-variant px-2.5 py-0.5 rounded-full border border-surface-variant/40">বিকল্প পদ্ধতি</span>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+            <div class="flex flex-col gap-1">
+              <label class="font-label-sm text-label-sm text-on-surface font-medium flex items-center justify-between">
+                <span>দৈনিক গড় মজুরি / লেবার রেট (টাকা) <span class="text-error font-bold">*</span></span>
+              </label>
+              <div class="relative flex items-center">
+                <div class="absolute left-3 w-5 text-center font-bold text-label-md text-primary pointer-events-none">৳</div>
+                <input class="w-full h-10 pl-9 pr-14 bg-surface rounded-lg font-body-sm text-body-sm text-on-surface placeholder:text-on-surface-variant/60 border border-outline-variant/40 focus:border-primary focus:outline-none transition-all" placeholder="যেমন: ৮৫০" type="text" value="৮৫০"/>
+                <span class="absolute right-2.5 px-1.5 py-0.5 rounded bg-surface-container text-[11px] text-on-surface-variant font-medium pointer-events-none">/ দিন</span>
+              </div>
+              <p class="text-[11px] text-on-surface-variant leading-tight">প্রতি শ্রমিকের দৈনিক কাজের মজুরি</p>
+            </div>
+            <div class="flex flex-col gap-1">
+              <label class="font-label-sm text-label-sm text-on-surface font-medium flex items-center justify-between">
+                <span>দৈনিক আনুমানিক গড় শ্রমিক সংখ্যা</span>
+              </label>
+              <div class="relative flex items-center">
+                <span class="material-symbols-outlined absolute left-3 text-on-surface-variant text-[18px] pointer-events-none">group</span>
+                <input class="w-full h-10 pl-9 pr-12 bg-surface rounded-lg font-body-sm text-body-sm text-on-surface placeholder:text-on-surface-variant/60 border border-outline-variant/40 focus:border-primary focus:outline-none transition-all" placeholder="যেমন: ১২" type="text" value="১২"/>
+                <span class="absolute right-2.5 px-1.5 py-0.5 rounded bg-surface-container text-[11px] text-on-surface-variant font-medium pointer-events-none">জন</span>
+              </div>
+              <p class="text-[11px] text-on-surface-variant leading-tight">সাইটে গড়ে প্রতিদিন উপস্থিতি</p>
+            </div>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div class="flex flex-col gap-1">
+              <label class="font-label-sm text-label-sm text-on-surface font-medium flex items-center justify-between">
+                <span>ওভারটাইম (OT) প্রতি ঘণ্টার হার</span>
+                <span class="text-[11px] text-on-surface-variant">ঐচ্ছিক</span>
+              </label>
+              <div class="relative flex items-center">
+                <div class="absolute left-3 w-5 text-center font-bold text-label-md text-primary pointer-events-none">৳</div>
+                <input class="w-full h-10 pl-9 pr-14 bg-surface rounded-lg font-body-sm text-body-sm text-on-surface placeholder:text-on-surface-variant/60 border border-outline-variant/40 focus:border-primary focus:outline-none transition-all" placeholder="যেমন: ১২০" type="text" value="১২০"/>
+                <span class="absolute right-2.5 px-1.5 py-0.5 rounded bg-surface-container text-[11px] text-on-surface-variant font-medium pointer-events-none">/ ঘণ্টা</span>
+              </div>
+            </div>
+            <div class="flex items-center justify-between px-3 py-2 bg-surface-container rounded-lg border border-outline-variant/40 self-end h-10">
+              <div class="flex items-center gap-1 text-on-surface-variant text-[11px]">
+                <span class="material-symbols-outlined text-primary text-[15px]">payments</span>
+                <span class="font-medium">দৈনিক অনুমিত লেবার খরচ:</span>
+              </div>
+              <div class="font-bold text-[13px] text-primary">৳ ১০,২০০ / দিন</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Dates: Start & Expected End -->
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-space-md">
+      <div class="flex flex-col gap-1.5">
+        <label class="flex items-center justify-between font-label-lg text-label-lg text-on-surface" for="startDate">
+          <span>কাজ শুরুর তারিখ <span class="text-error font-bold">*</span></span>
+          <span class="material-symbols-outlined text-[18px] text-secondary opacity-0 transition-opacity" id="startDateValidIcon">check_circle</span>
+        </label>
+        <div class="relative flex items-center">
+          <span class="material-symbols-outlined absolute left-3.5 text-on-surface-variant text-[20px] pointer-events-none">calendar_today</span>
+          <input class="w-full h-[52px] pl-11 pr-4 bg-surface rounded-xl font-body-md text-body-md text-on-surface focus:bg-surface-container-lowest border border-outline-variant/40 focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none transition-all shadow-xs" id="startDate" name="startDate" oninput="validateField(this, 'startDateValidIcon')" placeholder="১৫ নভেম্বর, ২০২৪" required="" type="text" value="১৫ নভেম্বর, ২০২৪"/>
+        </div>
+      </div>
+      <div class="flex flex-col gap-1.5">
+        <label class="font-label-lg text-label-lg text-on-surface flex items-center justify-between" for="endDate">
+          <span>সম্ভাব্য সমাপ্তির তারিখ</span>
+          <span class="font-label-sm text-label-sm text-on-surface-variant font-normal">ঐচ্ছিক</span>
+        </label>
+        <div class="relative flex items-center">
+          <span class="material-symbols-outlined absolute left-3.5 text-on-surface-variant text-[20px] pointer-events-none">event_available</span>
+          <input class="w-full h-[52px] pl-11 pr-4 bg-surface rounded-xl font-body-md text-body-md text-on-surface placeholder:text-on-surface-variant/60 focus:bg-surface-container-lowest border border-outline-variant/40 focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none transition-all shadow-xs" id="endDate" name="endDate" placeholder="৩১ ডিসেম্বর, ২০২৫" type="text" value="৩১ ডিসেম্বর, ২০২৫"/>
+        </div>
+      </div>
+    </div>
+
+    <!-- Field: Estimated Budget -->
+    <div class="flex flex-col gap-1.5">
+      <label class="font-label-lg text-label-lg text-on-surface flex items-center justify-between" for="budget">
+        <span>প্রাক্কলিত বা সামগ্রিক প্রজেক্ট বাজেট (টাকায়)</span>
+        <span class="font-label-sm text-label-sm text-on-surface-variant font-normal">ঐচ্ছিক</span>
+      </label>
+      <div class="relative flex items-center">
+        <div class="absolute left-3.5 w-6 text-center font-bold text-headline-sm text-primary pointer-events-none">৳</div>
+        <input class="w-full h-[52px] pl-11 pr-4 bg-surface rounded-xl font-body-md text-body-md text-on-surface placeholder:text-on-surface-variant/60 focus:bg-surface-container-lowest border border-outline-variant/40 focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none transition-all shadow-xs" id="budget" name="budget" placeholder="যেমন: ২,৫০,০০,০০০ (দুই কোটি পঞ্চাশ লাখ টাকা)" type="text"/>
+      </div>
+      <p class="font-label-sm text-label-sm text-on-surface-variant px-1">সমগ্র প্রজেক্টের অনুমিত মোট চুক্তি মূল্য বা খরচের সিলিং</p>
+    </div>
+  </section>
+
+  <!-- SECTION 2: Client / Owner Details -->
+  <section class="bg-surface-container-lowest rounded-2xl p-space-md shadow-sm border border-outline-variant/40 flex flex-col gap-space-md">
+    <div class="flex items-center gap-2.5 pb-space-xs border-b border-surface-variant/40">
+      <div class="w-10 h-10 rounded-xl bg-secondary-fixed flex items-center justify-center text-on-secondary-fixed shadow-xs">
+        <span class="material-symbols-outlined text-[22px]" style="font-variation-settings: 'FILL' 1;">person_pin</span>
+      </div>
+      <div>
+        <h2 class="font-headline-sm text-headline-sm text-primary font-bold">২. ক্লায়েন্ট বা মালিকের তথ্য</h2>
+        <p class="font-body-sm text-body-sm text-on-surface-variant">মালিক বা দায়িত্বশীল প্রতিনিধির বিবরণ</p>
+      </div>
+    </div>
+
+    <!-- Client Data Isolation Shield Card -->
+    <div class="bg-secondary-fixed/20 border border-secondary-fixed/50 rounded-xl p-space-sm flex items-start gap-2.5 shadow-xs">
+      <span class="material-symbols-outlined text-secondary text-[22px] shrink-0 mt-0.5" style="font-variation-settings: 'FILL' 1;">shield</span>
+      <p class="font-body-sm text-body-sm text-on-secondary-fixed-variant leading-relaxed">এই ক্লায়েন্ট শুধুমাত্র এই নির্দিষ্ট প্রজেক্টের সাথে যুক্ত থাকবেন। প্রতিষ্ঠানের অন্যান্য প্রজেক্টে তার কোনো প্রবেশাধিকার থাকবে না।</p>
+    </div>
+
+    <!-- Field: Client Name -->
+    <div class="flex flex-col gap-1.5">
+      <label class="flex items-center justify-between font-label-lg text-label-lg text-on-surface" for="clientName">
+        <span>ক্লায়েন্টের পূর্ণ নাম <span class="text-error font-bold">*</span></span>
+        <span class="material-symbols-outlined text-[18px] text-secondary opacity-0 transition-opacity" id="clientNameValidIcon">check_circle</span>
+      </label>
+      <div class="relative flex items-center">
+        <span class="material-symbols-outlined absolute left-3.5 text-on-surface-variant text-[20px] pointer-events-none">person</span>
+        <input class="w-full h-[52px] pl-11 pr-4 bg-surface rounded-xl font-body-md text-body-md text-on-surface placeholder:text-on-surface-variant/60 focus:bg-surface-container-lowest border border-outline-variant/40 focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none transition-all shadow-xs" id="clientName" name="clientName" oninput="validateField(this, 'clientNameValidIcon')" placeholder="যেমন: প্রকৌশলী তারেক রহমান" required="" type="text"/>
+      </div>
+    </div>
+
+    <!-- Field: Client Phone -->
+    <div class="flex flex-col gap-1.5">
+      <label class="flex items-center justify-between font-label-lg text-label-lg text-on-surface" for="clientPhone">
+        <span>ক্লায়েন্টের মোবাইল নম্বর <span class="text-error font-bold">*</span></span>
+        <span class="material-symbols-outlined text-[18px] text-secondary opacity-0 transition-opacity" id="clientPhoneValidIcon">check_circle</span>
+      </label>
+      <div class="flex items-center gap-2">
+        <div class="h-[52px] px-3.5 bg-surface-container rounded-xl flex items-center justify-center font-label-lg text-label-lg text-primary font-bold border border-outline-variant/40 select-none shrink-0">+৮৮০</div>
+        <div class="relative flex-1 flex items-center">
+          <span class="material-symbols-outlined absolute left-3.5 text-on-surface-variant text-[20px] pointer-events-none">call</span>
+          <input class="w-full h-[52px] pl-11 pr-4 bg-surface rounded-xl font-body-md text-body-md text-on-surface placeholder:text-on-surface-variant/60 focus:bg-surface-container-lowest border border-outline-variant/40 focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none transition-all shadow-xs" id="clientPhone" name="clientPhone" oninput="validateField(this, 'clientPhoneValidIcon')" placeholder="০১৭১১-XXXXXX" required="" type="tel"/>
+        </div>
+      </div>
+    </div>
+
+    <!-- Field: Client Email -->
+    <div class="flex flex-col gap-1.5">
+      <label class="font-label-lg text-label-lg text-on-surface flex items-center justify-between" for="clientEmail">
+        <span>ক্লায়েন্টের ইমেইল</span>
+        <span class="font-label-sm text-label-sm text-on-surface-variant font-normal">ঐচ্ছিক</span>
+      </label>
+      <div class="relative flex items-center">
+        <span class="material-symbols-outlined absolute left-3.5 text-on-surface-variant text-[20px] pointer-events-none">mail</span>
+        <input class="w-full h-[52px] pl-11 pr-4 bg-surface rounded-xl font-body-md text-body-md text-on-surface placeholder:text-on-surface-variant/60 focus:bg-surface-container-lowest border border-outline-variant/40 focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none transition-all shadow-xs" id="clientEmail" name="clientEmail" placeholder="client@company.com" type="email"/>
+      </div>
+    </div>
+
+    <!-- Field: Client Address -->
+    <div class="flex flex-col gap-1.5">
+      <label class="font-label-lg text-label-lg text-on-surface flex items-center justify-between" for="clientAddress">
+        <span>ক্লায়েন্টের যোগাযোগের ঠিকানা</span>
+        <span class="font-label-sm text-label-sm text-on-surface-variant font-normal">ঐচ্ছিক</span>
+      </label>
+      <div class="relative flex items-start">
+        <span class="material-symbols-outlined absolute left-3.5 top-3.5 text-on-surface-variant text-[20px] pointer-events-none">home_pin</span>
+        <textarea class="w-full min-h-[52px] pl-11 pr-4 py-3 bg-surface rounded-xl font-body-md text-body-md text-on-surface placeholder:text-on-surface-variant/60 focus:bg-surface-container-lowest border border-outline-variant/40 focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none transition-all resize-none shadow-xs" id="clientAddress" name="clientAddress" placeholder="বাসা/অফিস ঠিকানা (যেমন: ধানমন্ডি ৭/এ, ঢাকা)" rows="2"></textarea>
+      </div>
+    </div>
+  </section>
+
+  <!-- SECTION 3: Helper Notice & Action Buttons -->
+  <section class="flex flex-col gap-space-md">
+    <div class="bg-surface-container-low border border-outline-variant/40 rounded-xl p-space-md flex items-start gap-3 shadow-xs">
+      <span class="material-symbols-outlined text-primary text-[22px] shrink-0 mt-0.5">info</span>
+      <p class="font-body-sm text-body-sm text-on-surface-variant leading-relaxed">তথ্যসমূহ পরবর্তীতে প্রজেক্ট সেটিংস থেকে যেকোনো সময় সংশোধন ও আপডেট করা যাবে।</p>
+    </div>
+    <div class="flex flex-col gap-space-sm pt-space-xs">
+      <button class="w-full h-14 bg-primary hover:bg-primary-container active:scale-[0.99] text-on-primary rounded-xl font-label-lg text-[16px] font-bold flex items-center justify-center gap-2 shadow-md transition-all cursor-pointer" id="submitBtn" type="submit">
+        <span class="material-symbols-outlined text-[22px] font-bold">check_circle</span>
+        <span>প্রজেক্ট তৈরি করুন</span>
+      </button>
+      <button class="w-full h-12 bg-surface-container-high hover:bg-surface-container-highest active:scale-[0.99] text-on-surface font-semibold rounded-xl font-label-lg text-label-lg flex items-center justify-center transition-all cursor-pointer border border-outline-variant/30" onclick="history.back()" type="button">
+        <span>বাতিল ও ফিরে যান</span>
+      </button>
+    </div>
+  </section>
+</form>

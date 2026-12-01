@@ -1,0 +1,6 @@
+{
+  "name": "Project Khata",
+  "description": "ঠিকাদার ইন্টারফেস — প্রজেক্ট, শ্রমিক, হাজিরা, সাইট হিসাব ও বিল খতিয়ান",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
