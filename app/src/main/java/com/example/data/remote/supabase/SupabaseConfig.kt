@@ -15,8 +15,10 @@ data class SupabaseConfig(
         val cleanUrl = normalizedUrl
         val cleanKey = anonKey.trim()
         return (cleanUrl.startsWith("https://") || cleanUrl.startsWith("http://")) &&
+            !cleanUrl.contains("YOUR_SUPABASE_URL", ignoreCase = true) &&
             cleanUrl.length > 10 &&
-            cleanKey.isNotEmpty()
+            cleanKey.isNotEmpty() &&
+            !cleanKey.contains("YOUR_SUPABASE_ANON_KEY", ignoreCase = true)
     }
 
     fun maskedAnonKey(): String {
@@ -62,8 +64,12 @@ class SupabaseConfigStore(context: Context) : SupabaseConfigProvider {
     override fun getConfig(): SupabaseConfig {
         val runtimeUrl = prefs.getString(KEY_RUNTIME_URL, "").orEmpty().trim()
         val runtimeKey = prefs.getString(KEY_RUNTIME_ANON_KEY, "").orEmpty().trim()
-        val buildUrl = BuildConfig.SUPABASE_URL.trim()
-        val buildKey = BuildConfig.SUPABASE_ANON_KEY.trim()
+        val buildUrl = BuildConfig.SUPABASE_URL.trim().takeUnless {
+            it.equals("YOUR_SUPABASE_URL", ignoreCase = true)
+        }.orEmpty()
+        val buildKey = BuildConfig.SUPABASE_ANON_KEY.trim().takeUnless {
+            it.equals("YOUR_SUPABASE_ANON_KEY", ignoreCase = true)
+        }.orEmpty()
 
         val hasOverride = runtimeUrl.isNotEmpty() && runtimeKey.isNotEmpty()
         return SupabaseConfig(

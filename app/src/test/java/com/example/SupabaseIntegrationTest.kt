@@ -21,6 +21,13 @@ class SupabaseIntegrationTest {
         assertFalse(emptyConfig.isConfigured())
         assertEquals("", emptyConfig.maskedAnonKey())
 
+        val placeholderConfig = SupabaseConfig(
+            url = "https://YOUR_SUPABASE_URL",
+            anonKey = "YOUR_SUPABASE_ANON_KEY",
+            isFromRuntimeOverride = false
+        )
+        assertFalse(placeholderConfig.isConfigured())
+
         val invalidScheme = SupabaseConfig(
             url = "ftp://example.supabase.co",
             anonKey = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9",
