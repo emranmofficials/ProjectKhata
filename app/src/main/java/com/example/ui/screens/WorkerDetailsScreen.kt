@@ -3,6 +3,11 @@ package com.example.ui.screens
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,6 +22,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.Message
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -43,11 +49,19 @@ import com.example.ui.components.SkeletonCircle
 import com.example.ui.components.SkeletonList
 import com.example.ui.components.StatusChip
 import com.example.ui.components.WorkerCardSkeleton
+import com.example.ui.screens.profile.UniqueIdBadge
 import com.example.ui.theme.*
 import com.example.ui.viewmodel.ContractorViewModel
 import com.example.ui.viewmodel.UiState
 import com.example.util.BanglaFormatter
 import com.example.util.ContractorStrings
+import com.example.util.UniqueCodeGenerator
+import com.example.util.VoucherPhotoStorage
+import com.example.util.WorkerProfileAvatar
+import com.example.util.effectiveUniqueCode
+import kotlin.math.abs
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.example.util.toBn
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -117,6 +131,7 @@ fun WorkerDetailsScreen(
     var showPasswordResetConfirmDialog by rememberSaveable { mutableStateOf(false) }
     var showEditWorkerDialog by rememberSaveable { mutableStateOf(initialEditMode) }
     var showPaymentDialog by rememberSaveable { mutableStateOf(false) }
+    var showPromoteSupervisorDialog by rememberSaveable { mutableStateOf(false) }
 
     // Section 3: Selected time period segment (এই মাস / এই সপ্তাহ / সব সময়)
     var selectedPeriod by rememberSaveable { mutableStateOf(WorkerTimePeriod.THIS_MONTH) }
@@ -256,6 +271,25 @@ fun WorkerDetailsScreen(
                                     },
                                     modifier = Modifier.testTag("menu_action_reset_password")
                                 )
+                                // 4. সুপারভাইজারে পদোন্নতি (শুধুমাত্র শ্রমিকদের জন্য)
+                                if (memberDetails.role != "supervisor") {
+                                    HorizontalDivider()
+                                    DropdownMenuItem(
+                                        text = { Text(ContractorStrings.ACTION_PROMOTE_SUPERVISOR) },
+                                        leadingIcon = {
+                                            Icon(
+                                                Icons.Default.SupervisorAccount,
+                                                contentDescription = null,
+                                                tint = AppRole.SUPERVISOR.adaptiveAccent()
+                                            )
+                                        },
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            showPromoteSupervisorDialog = true
+                                        },
+                                        modifier = Modifier.testTag("menu_action_promote_supervisor")
+                                    )
+                                }
                             }
                         }
                     }
@@ -411,7 +445,10 @@ fun WorkerDetailsScreen(
                         },
                         onEditClick = { showEditWorkerDialog = true },
                         onToggleActiveClick = { showDeactivateConfirmDialog = true },
-                        onResetPasswordClick = { showPasswordResetConfirmDialog = true }
+                        onResetPasswordClick = { showPasswordResetConfirmDialog = true },
+                        onPromoteToSupervisorClick = if (memberDetails.role != "supervisor") {
+                            { showPromoteSupervisorDialog = true }
+                        } else null
                     )
                 }
 
@@ -638,12 +675,17 @@ fun WorkerDetailsScreen(
             designations = uiState.designations,
             useEnglishNums = useEnglishNums,
             onDismiss = { showEditWorkerDialog = false },
-            onSave = { newName, newDesigId, newMobile, father, nid, blood, emName, emPhone, presAddr, permAddr, skill, expYears, payPref, payAcc, notes ->
+            onSave = { newName, newDesigId, newMobile, photoPath, updatePhoto, customWage, customOt, updateWages, father, nid, blood, emName, emPhone, presAddr, permAddr, skill, expYears, payPref, payAcc, notes ->
                 viewModel.updateWorkerDetails(
                     workerId = memberDetails.id,
                     name = newName,
                     designationId = newDesigId,
                     mobile = newMobile,
+                    profilePhotoUrl = photoPath,
+                    updatePhoto = updatePhoto,
+                    customDailyWage = customWage,
+                    customHourlyOvertimeRate = customOt,
+                    updateCustomWages = updateWages,
                     fatherName = father,
                     nidNumber = nid,
                     bloodGroup = blood,
@@ -679,6 +721,28 @@ fun WorkerDetailsScreen(
             }
         )
     }
+
+    // Promote Worker to Supervisor Modal
+    if (showPromoteSupervisorDialog && memberDetails != null && memberDetails.role != "supervisor") {
+        PromoteToSupervisorDialog(
+            member = memberDetails,
+            designations = uiState.designations,
+            projects = uiState.projects,
+            useEnglishNums = useEnglishNums,
+            onDismiss = { showPromoteSupervisorDialog = false },
+            onConfirm = { newDesigId, selectedProjectIds ->
+                viewModel.promoteWorkerToSupervisor(
+                    workerId = memberDetails.id,
+                    newDesignationId = newDesigId,
+                    assignedProjectIds = selectedProjectIds,
+                    onSuccess = {
+                        showPromoteSupervisorDialog = false
+                        onBack()
+                    }
+                )
+            }
+        )
+    }
 }
 
 /**
@@ -693,7 +757,8 @@ private fun WorkerProfileCard(
     onSmsClick: () -> Unit,
     onEditClick: () -> Unit,
     onToggleActiveClick: () -> Unit,
-    onResetPasswordClick: () -> Unit
+    onResetPasswordClick: () -> Unit,
+    onPromoteToSupervisorClick: (() -> Unit)? = null
 ) {
     Card(
         shape = RoundedCornerShape(18.dp),
@@ -710,22 +775,17 @@ private fun WorkerProfileCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 // Circular Photo or First Letter of Name (গোল; ছবি না থাকলে নামের প্রথম অক্ষর)
-                Box(
+                WorkerProfileAvatar(
+                    name = member.name,
+                    photoPathOrUri = member.profilePhotoUrl,
+                    size = 64.dp,
+                    backgroundColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    fallbackTextSize = 26.sp,
                     modifier = Modifier
-                        .size(64.dp)
-                        .clip(CircleShape)
-                        .background(NavyPrimary.copy(alpha = 0.12f))
-                        .border(2.dp, NavyPrimary, CircleShape)
-                        .testTag("worker_avatar_circle"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = member.avatarInitial,
-                        fontSize = 26.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = NavyPrimary
-                    )
-                }
+                        .border(2.dp, MaterialTheme.colorScheme.primary, CircleShape)
+                        .testTag("worker_avatar_circle")
+                )
 
                 Spacer(modifier = Modifier.width(14.dp))
 
@@ -786,6 +846,14 @@ private fun WorkerProfileCard(
                             modifier = Modifier.testTag("worker_login_status_chip")
                         )
                     }
+
+                    Spacer(modifier = Modifier.height(6.dp))
+                    UniqueIdBadge(
+                        code = member.effectiveUniqueCode(),
+                        label = if (member.role == "supervisor") "সুপারভাইজার আইডি" else "শ্রমিক আইডি",
+                        accentColor = NavyPrimary,
+                        useEnglish = false
+                    )
                 }
             }
 
@@ -799,29 +867,29 @@ private fun WorkerProfileCard(
                 if (member.skillLevel.isNotBlank()) {
                     StatusChip(
                         text = member.skillLevel,
-                        backgroundColor = Color(0xFFEFF6FF),
-                        textColor = NavyPrimary
+                        backgroundColor = MaterialTheme.colorScheme.primaryContainer,
+                        textColor = MaterialTheme.colorScheme.onPrimaryContainer
                     )
                 }
                 if (member.experienceYears > 0) {
                     StatusChip(
                         text = "অভিজ্ঞতা: ${member.experienceYears.toBn(useEnglishNums)} বছর",
-                        backgroundColor = Color(0xFFF0FDF4),
+                        backgroundColor = StatusSuccessBg,
                         textColor = StatusSuccess
                     )
                 }
                 if (member.bloodGroup.isNotBlank()) {
                     StatusChip(
                         text = "রক্ত: ${member.bloodGroup}",
-                        backgroundColor = Color(0xFFFEF2F2),
-                        textColor = StatusDanger
+                        backgroundColor = MaterialTheme.colorScheme.errorContainer,
+                        textColor = MaterialTheme.colorScheme.onErrorContainer
                     )
                 }
                 if (member.paymentMethodPreference.isNotBlank()) {
                     StatusChip(
                         text = member.paymentMethodPreference,
-                        backgroundColor = Color(0xFFF8FAFC),
-                        textColor = TextSecondary
+                        backgroundColor = MaterialTheme.colorScheme.surfaceVariant,
+                        textColor = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
@@ -835,9 +903,9 @@ private fun WorkerProfileCard(
             ) {
                 Spacer(modifier = Modifier.height(10.dp))
                 Surface(
-                    color = Color(0xFFF8FAFC),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
                     shape = RoundedCornerShape(12.dp),
-                    border = CardDefaults.outlinedCardBorder().copy(brush = SolidColor(BorderLight)),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("worker_professional_details_box")
@@ -1007,6 +1075,35 @@ private fun WorkerProfileCard(
                     Text(ContractorStrings.ACTION_RESET_PASSWORD, fontSize = 12.sp)
                 }
             }
+
+            if (onPromoteToSupervisorClick != null) {
+                Spacer(modifier = Modifier.height(6.dp))
+                val supervisorAccent = AppRole.SUPERVISOR.adaptiveAccent()
+                FilledTonalButton(
+                    onClick = onPromoteToSupervisorClick,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = supervisorAccent.copy(alpha = 0.12f),
+                        contentColor = supervisorAccent
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("promote_to_supervisor_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.SupervisorAccount,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "${ContractorStrings.ACTION_PROMOTE_SUPERVISOR} (WRK → SUP)",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
         }
     }
 }
@@ -1040,19 +1137,19 @@ private fun WorkerWageInfoCard(
                     text = ContractorStrings.SECTION_WAGE_INFO,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Bold,
-                    color = NavyPrimary
+                    color = MaterialTheme.colorScheme.primary
                 )
                 Icon(
-                    imageVector = Icons.Default.Lock,
+                    imageVector = Icons.Default.Payments,
                     contentDescription = ContractorStrings.READ_ONLY_FROM_DESIGNATION,
-                    tint = TextMuted,
-                    modifier = Modifier.size(16.dp)
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp)
                 )
             }
             Text(
                 text = ContractorStrings.READ_ONLY_FROM_DESIGNATION,
                 fontSize = 11.sp,
-                color = TextMuted
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
             Spacer(modifier = Modifier.height(12.dp))
@@ -1063,21 +1160,21 @@ private fun WorkerWageInfoCard(
             ) {
                 // Daily Wage
                 Surface(
-                    color = Color(0xFFF8FAFC),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
                     shape = RoundedCornerShape(12.dp),
-                    border = CardDefaults.outlinedCardBorder().copy(brush = SolidColor(BorderLight)),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier
                         .weight(1f)
                         .testTag("wage_info_daily_box")
                 ) {
                     Column(modifier = Modifier.padding(10.dp)) {
-                        Text(ContractorStrings.DAILY_WAGE_LABEL, fontSize = 11.sp, color = TextSecondary)
+                        Text(ContractorStrings.DAILY_WAGE_LABEL, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             text = BanglaFormatter.formatTaka(member.dailyWage, useEnglishNums),
                             fontSize = 16.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            color = NavyPrimary,
+                            color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.testTag("wage_info_daily_value")
                         )
                     }
@@ -1085,21 +1182,21 @@ private fun WorkerWageInfoCard(
 
                 // Overtime Rate
                 Surface(
-                    color = Color(0xFFF8FAFC),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
                     shape = RoundedCornerShape(12.dp),
-                    border = CardDefaults.outlinedCardBorder().copy(brush = SolidColor(BorderLight)),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier
                         .weight(1f)
                         .testTag("wage_info_overtime_box")
                 ) {
                     Column(modifier = Modifier.padding(10.dp)) {
-                        Text(ContractorStrings.OVERTIME_RATE_LABEL, fontSize = 11.sp, color = TextSecondary)
+                        Text(ContractorStrings.OVERTIME_RATE_LABEL, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             text = "${BanglaFormatter.formatTaka(member.overtimeRate, useEnglishNums)}/ঘণ্টা",
                             fontSize = 15.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            color = Color(0xFF0D9488),
+                            color = StatusSuccess,
                             modifier = Modifier.testTag("wage_info_overtime_value")
                         )
                     }
@@ -1108,9 +1205,9 @@ private fun WorkerWageInfoCard(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            // Half-day wage (= daily wage / 2, read-only)
+            // Half-day wage (= daily wage / 2)
             Surface(
-                color = Color(0xFFEFF6FF),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1127,13 +1224,13 @@ private fun WorkerWageInfoCard(
                         text = ContractorStrings.HALF_DAY_WAGE_LABEL,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
-                        color = NavyPrimary
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
                     )
                     Text(
                         text = BanglaFormatter.formatTaka(member.halfDayWage, useEnglishNums),
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
-                        color = NavyPrimary,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
                         modifier = Modifier.testTag("wage_info_half_day_value")
                     )
                 }
@@ -1727,7 +1824,7 @@ private fun SummaryAmountBox(
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-private fun WorkerEditDialog(
+internal fun WorkerEditDialog(
     member: MemberDetails,
     designations: List<DesignationEntity>,
     useEnglishNums: Boolean,
@@ -1736,6 +1833,11 @@ private fun WorkerEditDialog(
         name: String,
         designationId: String,
         mobile: String?,
+        profilePhotoUrl: String?,
+        updatePhoto: Boolean,
+        customDailyWage: Double?,
+        customHourlyOvertimeRate: Double?,
+        updateCustomWages: Boolean,
         fatherName: String,
         nidNumber: String,
         bloodGroup: String,
@@ -1750,9 +1852,26 @@ private fun WorkerEditDialog(
         specialNotes: String
     ) -> Unit
 ) {
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+
+    var photoPath by rememberSaveable { mutableStateOf(member.profilePhotoUrl) }
+    var photoChanged by rememberSaveable { mutableStateOf(false) }
+    var isPhotoSaving by remember { mutableStateOf(false) }
+
     var name by rememberSaveable { mutableStateOf(member.name) }
     var selectedDesignationId by rememberSaveable { mutableStateOf(member.designationId) }
     var mobile by rememberSaveable { mutableStateOf(member.mobile) }
+
+    var dailyWageText by rememberSaveable {
+        mutableStateOf(member.dailyWage.toInt().takeIf { it > 0 }?.toString() ?: "")
+    }
+    var overtimeRateText by rememberSaveable {
+        mutableStateOf(member.overtimeRate.toInt().takeIf { it >= 0 }?.toString() ?: "0")
+    }
+    var wageEditedManually by rememberSaveable { mutableStateOf(false) }
+
+    var showOptionalSection by rememberSaveable { mutableStateOf(false) }
     var fatherName by rememberSaveable { mutableStateOf(member.fatherName) }
     var nidNumber by rememberSaveable { mutableStateOf(member.nidNumber) }
     var bloodGroup by rememberSaveable { mutableStateOf(member.bloodGroup) }
@@ -1760,24 +1879,54 @@ private fun WorkerEditDialog(
     var emergencyContactPhone by rememberSaveable { mutableStateOf(member.emergencyContactPhone) }
     var presentAddress by rememberSaveable { mutableStateOf(member.presentAddress) }
     var permanentAddress by rememberSaveable { mutableStateOf(member.permanentAddress) }
-    var skillLevel by rememberSaveable { mutableStateOf(member.skillLevel.ifBlank { "দক্ষ (Skilled)" }) }
+    var skillLevel by rememberSaveable { mutableStateOf(member.skillLevel) }
     var experienceYears by rememberSaveable { mutableStateOf(member.experienceYears) }
     var paymentMethodPreference by rememberSaveable { mutableStateOf(member.paymentMethodPreference.ifBlank { "ক্যাশ (Cash)" }) }
     var paymentAccountNumber by rememberSaveable { mutableStateOf(member.paymentAccountNumber) }
     var specialNotes by rememberSaveable { mutableStateOf(member.specialNotes) }
 
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            isPhotoSaving = true
+            coroutineScope.launch {
+                val saved = withContext(Dispatchers.IO) {
+                    VoucherPhotoStorage.persistProfilePhoto(context, uri)
+                }
+                if (saved.isNotBlank()) {
+                    photoPath = saved
+                    photoChanged = true
+                }
+                isPhotoSaving = false
+            }
+        }
+    }
+
     val bloodGroups = listOf("A+", "A-", "B+", "B-", "O+", "O-", "AB+", "AB-")
     val skillLevels = listOf("ওস্তাদ / সিনিয়র", "দক্ষ (Skilled)", "সহকারী / শিক্ষানবিশ")
     val paymentMethods = listOf("ক্যাশ (Cash)", "বিকাশ (bKash)", "নগদ (Nagad)", "রকেট (Rocket)", "ব্যাংক হিসাব")
 
-    val isValid = name.isNotBlank() && selectedDesignationId.isNotBlank() && mobile.length >= 11
+    val selectedDesig = designations.find { it.id == selectedDesignationId }
+    val parsedDailyWage = remember(dailyWageText) {
+        ProjectFormInputParser.parseLocalizedDouble(dailyWageText)
+    }
+    val parsedOtRate = remember(overtimeRateText) {
+        ProjectFormInputParser.parseLocalizedDouble(overtimeRateText) ?: 0.0
+    }
+    val isWageValid = parsedDailyWage != null && parsedDailyWage > 0.0
+    val isValid = name.trim().length >= 2 &&
+        selectedDesignationId.isNotBlank() &&
+        mobile.filter { it.isDigit() }.length >= 11 &&
+        isWageValid &&
+        !isPhotoSaving
 
     BasicAlertDialog(
         onDismissRequest = onDismiss,
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
         modifier = Modifier
             .fillMaxWidth(0.95f)
-            .fillMaxHeight(0.90f)
+            .fillMaxHeight(0.92f)
             .testTag("worker_edit_dialog")
     ) {
         Surface(
@@ -1790,21 +1939,32 @@ private fun WorkerEditDialog(
                     .fillMaxSize()
                     .padding(20.dp)
             ) {
-                Text(
-                    text = ContractorStrings.WORKER_EDIT_TITLE,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = "${member.name} • ${member.designationName}",
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = ContractorStrings.WORKER_EDIT_TITLE,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "${member.name} • ${selectedDesig?.nameBengali ?: member.designationName}",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Default.Close, contentDescription = "বন্ধ করুন")
+                    }
+                }
 
-                HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
+                HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
 
                 Column(
                     modifier = Modifier
@@ -1812,12 +1972,74 @@ private fun WorkerEditDialog(
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    // Photo Upload / Change Card
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            WorkerProfileAvatar(
+                                name = name.ifBlank { member.name },
+                                photoPathOrUri = photoPath,
+                                size = 56.dp,
+                                backgroundColor = MaterialTheme.colorScheme.primaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                fallbackTextSize = 20.sp
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "প্রোফাইল ছবি (ঐচ্ছিক)",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    FilledTonalButton(
+                                        onClick = {
+                                            photoPickerLauncher.launch(
+                                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                            )
+                                        },
+                                        enabled = !isPhotoSaving,
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                        modifier = Modifier.defaultMinSize(minHeight = 36.dp)
+                                    ) {
+                                        Icon(Icons.Default.AddAPhoto, contentDescription = null, modifier = Modifier.size(15.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(if (photoPath == null) "ছবি দিন" else "পরিবর্তন", fontSize = 12.sp)
+                                    }
+                                    if (photoPath != null) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                photoPath = null
+                                                photoChanged = true
+                                            },
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                            modifier = Modifier.defaultMinSize(minHeight = 36.dp)
+                                        ) {
+                                            Text("মুছুন", fontSize = 12.sp, color = StatusDanger)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     // Name (Editable anytime)
                     OutlinedTextField(
                         value = name,
                         onValueChange = { name = it },
                         label = { Text(ContractorStrings.LABEL_FULL_NAME) },
                         singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("edit_worker_name_input")
@@ -1831,6 +2053,7 @@ private fun WorkerEditDialog(
                         label = { Text(ContractorStrings.LABEL_MOBILE) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                         singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("edit_worker_mobile_input")
@@ -1843,144 +2066,242 @@ private fun WorkerEditDialog(
                         )
                     }
 
-                    // Father's Name & NID
-                    OutlinedTextField(
-                        value = fatherName,
-                        onValueChange = { fatherName = it },
-                        label = { Text(ContractorStrings.LABEL_FATHER_NAME) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    OutlinedTextField(
-                        value = nidNumber,
-                        onValueChange = { if (it.length <= 17 && it.all { c -> c.isDigit() }) nidNumber = it },
-                        label = { Text(ContractorStrings.LABEL_NID_NUMBER) },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    // Blood Group
-                    Text(ContractorStrings.LABEL_BLOOD_GROUP, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = TextSecondary)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        bloodGroups.forEach { bg ->
-                            FilterChip(
-                                selected = bloodGroup == bg,
-                                onClick = { bloodGroup = if (bloodGroup == bg) "" else bg },
-                                label = { Text(bg, fontSize = 11.sp) }
-                            )
-                        }
-                    }
-
-                    // Emergency Contact & Address
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        OutlinedTextField(
-                            value = emergencyContactName,
-                            onValueChange = { emergencyContactName = it },
-                            label = { Text("জরুরি যোগাযোগের ব্যক্তি") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                        OutlinedTextField(
-                            value = emergencyContactPhone,
-                            onValueChange = { if (it.length <= 11 && it.all { c -> c.isDigit() }) emergencyContactPhone = it },
-                            label = { Text("জরুরি মোবাইল") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-
-                    OutlinedTextField(
-                        value = presentAddress,
-                        onValueChange = { presentAddress = it },
-                        label = { Text(ContractorStrings.LABEL_PRESENT_ADDRESS) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    OutlinedTextField(
-                        value = permanentAddress,
-                        onValueChange = { permanentAddress = it },
-                        label = { Text(ContractorStrings.LABEL_PERMANENT_ADDRESS) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    // Skill Level
-                    Text(ContractorStrings.LABEL_SKILL_LEVEL, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = TextSecondary)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        skillLevels.forEach { level ->
-                            FilterChip(
-                                selected = skillLevel == level,
-                                onClick = { skillLevel = level },
-                                label = { Text(level, fontSize = 11.sp) }
-                            )
-                        }
-                    }
-
-                    // Designation (Editable anytime)
+                    // Compact Designation FlowRow
                     Text(
                         text = "পদ নির্বাচন করুন (যেকোনো সময় পরিবর্তনযোগ্য)",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = TextSecondary
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-
-                    designations.forEach { d ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { selectedDesignationId = d.id }
-                                .padding(vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            RadioButton(
-                                selected = selectedDesignationId == d.id,
-                                onClick = { selectedDesignationId = d.id }
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        designations.forEach { d ->
+                            val isSelected = selectedDesignationId == d.id
+                            FilterChip(
+                                selected = isSelected,
+                                onClick = {
+                                    selectedDesignationId = d.id
+                                    if (!wageEditedManually) {
+                                        dailyWageText = d.dailyWage.toInt().toString()
+                                        overtimeRateText = d.hourlyOvertimeRate.toInt().toString()
+                                    }
+                                },
+                                label = {
+                                    Text(
+                                        text = "${d.nameBengali} (৳${BanglaFormatter.toBanglaDigits(d.dailyWage.toInt(), useEnglishNums)})",
+                                        fontSize = 12.sp
+                                    )
+                                }
                             )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Column {
-                                Text(d.nameBengali, fontWeight = FontWeight.Medium, fontSize = 14.sp)
-                                Text(
-                                    text = "দৈনিক: ${BanglaFormatter.formatTaka(d.dailyWage, useEnglishNums)} • OT: ${BanglaFormatter.formatTaka(d.hourlyOvertimeRate, useEnglishNums)}/ঘণ্টা",
-                                    fontSize = 12.sp,
-                                    color = TextSecondary
-                                )
+                        }
+                    }
+
+                    // Flexible Daily Wage & OT Rate
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "ব্যক্তিগত দৈনিক মজুরি ও ওভারটাইম",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        if (selectedDesig != null) {
+                            TextButton(
+                                onClick = {
+                                    dailyWageText = selectedDesig.dailyWage.toInt().toString()
+                                    overtimeRateText = selectedDesig.hourlyOvertimeRate.toInt().toString()
+                                    wageEditedManually = false
+                                },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                modifier = Modifier.defaultMinSize(minHeight = 32.dp)
+                            ) {
+                                Text("পদের হার বসান", fontSize = 11.sp)
                             }
                         }
                     }
 
-                    // Payment Preference
-                    Text(ContractorStrings.LABEL_PAYMENT_PREF, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = TextSecondary)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        paymentMethods.forEach { method ->
-                            FilterChip(
-                                selected = paymentMethodPreference == method,
-                                onClick = { paymentMethodPreference = method },
-                                label = { Text(method, fontSize = 11.sp) }
-                            )
-                        }
-                    }
-
-                    if (paymentMethodPreference != "ক্যাশ (Cash)") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         OutlinedTextField(
-                            value = paymentAccountNumber,
-                            onValueChange = { paymentAccountNumber = it },
-                            label = { Text(ContractorStrings.LABEL_PAYMENT_ACCOUNT) },
+                            value = dailyWageText,
+                            onValueChange = {
+                                dailyWageText = it
+                                wageEditedManually = true
+                            },
+                            label = { Text("দৈনিক মজুরি (৳) *") },
+                            isError = dailyWageText.isNotEmpty() && !isWageValid,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("edit_worker_daily_wage_input")
+                        )
+                        OutlinedTextField(
+                            value = overtimeRateText,
+                            onValueChange = {
+                                overtimeRateText = it
+                                wageEditedManually = true
+                            },
+                            label = { Text("ওভারটাইম/ঘণ্টা (৳)") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("edit_worker_ot_rate_input")
                         )
                     }
 
-                    OutlinedTextField(
-                        value = specialNotes,
-                        onValueChange = { specialNotes = it },
-                        label = { Text(ContractorStrings.LABEL_SPECIAL_NOTES) },
-                        singleLine = true,
+                    // Collapsible Optional Details
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier.fillMaxWidth()
-                    )
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { showOptionalSection = !showOptionalSection }
+                                    .padding(12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "অতিরিক্ত ও ঐচ্ছিক তথ্য (পিতার নাম, এনআইডি, ঠিকানা, পেমেন্ট)",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Icon(
+                                    imageVector = if (showOptionalSection) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                    contentDescription = null
+                                )
+                            }
+
+                            AnimatedVisibility(visible = showOptionalSection) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    OutlinedTextField(
+                                        value = fatherName,
+                                        onValueChange = { fatherName = it },
+                                        label = { Text(ContractorStrings.LABEL_FATHER_NAME) },
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+
+                                    OutlinedTextField(
+                                        value = nidNumber,
+                                        onValueChange = { if (it.length <= 17 && it.all { c -> c.isDigit() }) nidNumber = it },
+                                        label = { Text(ContractorStrings.LABEL_NID_NUMBER) },
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+
+                                    Text(ContractorStrings.LABEL_BLOOD_GROUP, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        bloodGroups.forEach { bg ->
+                                            FilterChip(
+                                                selected = bloodGroup == bg,
+                                                onClick = { bloodGroup = if (bloodGroup == bg) "" else bg },
+                                                label = { Text(bg, fontSize = 11.sp) }
+                                            )
+                                        }
+                                    }
+
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                        OutlinedTextField(
+                                            value = emergencyContactName,
+                                            onValueChange = { emergencyContactName = it },
+                                            label = { Text("জরুরি ব্যক্তি") },
+                                            singleLine = true,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        OutlinedTextField(
+                                            value = emergencyContactPhone,
+                                            onValueChange = { if (it.length <= 11 && it.all { c -> c.isDigit() }) emergencyContactPhone = it },
+                                            label = { Text("জরুরি মোবাইল") },
+                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                                            singleLine = true,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+
+                                    OutlinedTextField(
+                                        value = presentAddress,
+                                        onValueChange = { presentAddress = it },
+                                        label = { Text(ContractorStrings.LABEL_PRESENT_ADDRESS) },
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+
+                                    OutlinedTextField(
+                                        value = permanentAddress,
+                                        onValueChange = { permanentAddress = it },
+                                        label = { Text(ContractorStrings.LABEL_PERMANENT_ADDRESS) },
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+
+                                    Text(ContractorStrings.LABEL_SKILL_LEVEL, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        skillLevels.forEach { level ->
+                                            FilterChip(
+                                                selected = skillLevel == level,
+                                                onClick = { skillLevel = if (skillLevel == level) "" else level },
+                                                label = { Text(level, fontSize = 11.sp) }
+                                            )
+                                        }
+                                    }
+
+                                    Text(ContractorStrings.LABEL_PAYMENT_PREF, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        paymentMethods.forEach { method ->
+                                            FilterChip(
+                                                selected = paymentMethodPreference == method,
+                                                onClick = { paymentMethodPreference = method },
+                                                label = { Text(method, fontSize = 11.sp) }
+                                            )
+                                        }
+                                    }
+
+                                    if (paymentMethodPreference != "ক্যাশ (Cash)") {
+                                        OutlinedTextField(
+                                            value = paymentAccountNumber,
+                                            onValueChange = { paymentAccountNumber = it },
+                                            label = { Text(ContractorStrings.LABEL_PAYMENT_ACCOUNT) },
+                                            singleLine = true,
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    }
+
+                                    OutlinedTextField(
+                                        value = specialNotes,
+                                        onValueChange = { specialNotes = it },
+                                        label = { Text(ContractorStrings.LABEL_SPECIAL_NOTES) },
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(12.dp))
@@ -1995,10 +2316,26 @@ private fun WorkerEditDialog(
                     Spacer(modifier = Modifier.width(8.dp))
                     Button(
                         onClick = {
+                            val customWageToSave = if (
+                                selectedDesig != null &&
+                                parsedDailyWage != null &&
+                                abs(parsedDailyWage - selectedDesig.dailyWage) > 0.01
+                            ) parsedDailyWage else null
+
+                            val customOtToSave = if (
+                                selectedDesig != null &&
+                                abs(parsedOtRate - selectedDesig.hourlyOvertimeRate) > 0.01
+                            ) parsedOtRate else null
+
                             onSave(
                                 name,
                                 selectedDesignationId,
                                 if (!member.hasLoggedIn) mobile else null,
+                                photoPath,
+                                photoChanged,
+                                customWageToSave,
+                                customOtToSave,
+                                true,
                                 fatherName,
                                 nidNumber,
                                 bloodGroup,
@@ -2014,7 +2351,7 @@ private fun WorkerEditDialog(
                             )
                         },
                         enabled = isValid,
-                        colors = ButtonDefaults.buttonColors(containerColor = NavyPrimary),
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                         modifier = Modifier.testTag("edit_worker_save_button")
                     ) {
                         Text(ContractorStrings.SAVE)
@@ -2142,6 +2479,309 @@ private fun PreselectedWorkerPaymentDialog(
                         modifier = Modifier.testTag("worker_payment_submit_button")
                     ) {
                         Text(ContractorStrings.SAVE)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Promote Worker to Supervisor Dialog:
+ * Shows live WRK-XXXXXX -> SUP-XXXXXX code transition preview, supervisor designation picker,
+ * and optional active project assignment checkboxes.
+ */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun PromoteToSupervisorDialog(
+    member: MemberDetails,
+    designations: List<DesignationEntity>,
+    projects: List<ProjectEntity>,
+    useEnglishNums: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: (newDesignationId: String, selectedProjectIds: List<String>) -> Unit
+) {
+    val currentCode = member.effectiveUniqueCode()
+    val promotedCode = remember(currentCode, member.id) {
+        UniqueCodeGenerator.swapPrefixPreservingSuffix(
+            existingCode = currentCode,
+            newPrefix = "SUP",
+            seedId = member.id
+        )
+    }
+
+    val sortedDesignations = remember(designations) {
+        designations.sortedByDescending {
+            it.id == "desig_14" ||
+                it.nameBengali.contains("সুপারভাইজার") ||
+                it.nameBengali.contains("ফোরম্যান")
+        }
+    }
+    var selectedDesignationId by rememberSaveable {
+        mutableStateOf(
+            designations.find { it.id == "desig_14" }?.id
+                ?: designations.find { it.nameBengali.contains("সুপারভাইজার") }?.id
+                ?: member.designationId
+        )
+    }
+    var desigDropdownExpanded by remember { mutableStateOf(false) }
+
+    val assignableProjects = remember(projects) {
+        projects.filter { it.status == ProjectStatus.ACTIVE || it.status == ProjectStatus.PLANNING }
+    }
+    val selectedProjectIds = remember { mutableStateListOf<String>() }
+    val supervisorAccent = AppRole.SUPERVISOR.adaptiveAccent()
+
+    BasicAlertDialog(
+        onDismissRequest = onDismiss,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("promote_supervisor_dialog")
+    ) {
+        Surface(
+            shape = RoundedCornerShape(22.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 3.dp
+        ) {
+            Column(
+                modifier = Modifier
+                    .padding(20.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = supervisorAccent.copy(alpha = 0.14f),
+                        modifier = Modifier.size(44.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.SupervisorAccount,
+                                contentDescription = null,
+                                tint = supervisorAccent
+                            )
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = ContractorStrings.PROMOTE_DIALOG_TITLE,
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "${member.name} • ${member.mobile.toBn(useEnglishNums)}",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                // Live Unique ID WRK -> SUP Transition Preview
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("promote_code_transition_card")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "ইউনিক আইডি পরিবর্তন প্রিভিউ",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            UniqueIdBadge(
+                                code = currentCode,
+                                label = "আগে",
+                                accentColor = NavyPrimary,
+                                useEnglish = false,
+                                modifier = Modifier.align(Alignment.CenterVertically)
+                            )
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                                contentDescription = "থেকে",
+                                tint = supervisorAccent,
+                                modifier = Modifier
+                                    .size(18.dp)
+                                    .align(Alignment.CenterVertically)
+                            )
+                            UniqueIdBadge(
+                                code = promotedCode,
+                                label = "পদোন্নতির পর",
+                                accentColor = supervisorAccent,
+                                useEnglish = false,
+                                modifier = Modifier.align(Alignment.CenterVertically)
+                            )
+                        }
+                        Text(
+                            text = ContractorStrings.PROMOTE_DIALOG_SUBTITLE,
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                // Supervisor Designation Selector
+                val currentDesig = sortedDesignations.find { it.id == selectedDesignationId }
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    OutlinedTextField(
+                        value = currentDesig?.let {
+                            "${it.nameBengali} (৳${BanglaFormatter.toBanglaDigits(it.dailyWage.toInt(), useEnglishNums)})"
+                        } ?: member.designationName,
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("পদ নির্ধারণ (সুপারভাইজার)") },
+                        trailingIcon = {
+                            Icon(
+                                imageVector = if (desigDropdownExpanded) Icons.Default.ArrowDropUp else Icons.Default.ArrowDropDown,
+                                contentDescription = "পদ বাছাই করুন"
+                            )
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("promote_designation_selector")
+                    )
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { desigDropdownExpanded = true }
+                    )
+                    DropdownMenu(
+                        expanded = desigDropdownExpanded,
+                        onDismissRequest = { desigDropdownExpanded = false }
+                    ) {
+                        sortedDesignations.forEach { desig ->
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        "${desig.nameBengali} • ৳${BanglaFormatter.toBanglaDigits(desig.dailyWage.toInt(), useEnglishNums)}/দিন"
+                                    )
+                                },
+                                onClick = {
+                                    selectedDesignationId = desig.id
+                                    desigDropdownExpanded = false
+                                }
+                            )
+                        }
+                    }
+                }
+
+                // Optional Active Site Assignment
+                if (assignableProjects.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = "দায়িত্বপ্রাপ্ত প্রজেক্ট নির্বাচন (ঐচ্ছিক)",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        assignableProjects.forEach { project ->
+                            val isChecked = project.id in selectedProjectIds
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        if (isChecked) selectedProjectIds.remove(project.id)
+                                        else selectedProjectIds.add(project.id)
+                                    }
+                                    .padding(horizontal = 4.dp)
+                                    .testTag("promote_assign_project_${project.id}")
+                            ) {
+                                Checkbox(
+                                    checked = isChecked,
+                                    onCheckedChange = { checked ->
+                                        if (checked && project.id !in selectedProjectIds) {
+                                            selectedProjectIds.add(project.id)
+                                        } else if (!checked) {
+                                            selectedProjectIds.remove(project.id)
+                                        }
+                                    }
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = project.name,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = project.effectiveUniqueCode(),
+                                        fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Continuity & Login Portal Note
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = StatusInfoBg,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(10.dp),
+                        verticalAlignment = Alignment.Top,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Info,
+                            contentDescription = null,
+                            tint = StatusInfo,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = "আগের সব হাজিরা ও মজুরির হিসাব অক্ষুণ্ণ থাকবে। পরবর্তী লগইনে এই ব্যক্তি সরাসরি সুপারভাইজার পোর্টাল দেখতে পাবেন।",
+                            fontSize = 11.sp,
+                            color = StatusInfo,
+                            lineHeight = 16.sp
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    TextButton(
+                        onClick = onDismiss,
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("cancel_promote_supervisor_button")
+                    ) {
+                        Text(ContractorStrings.CANCEL)
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Button(
+                        onClick = { onConfirm(selectedDesignationId, selectedProjectIds.toList()) },
+                        colors = ButtonDefaults.buttonColors(containerColor = supervisorAccent),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("confirm_promote_supervisor_button")
+                    ) {
+                        Text(ContractorStrings.PROMOTE_CONFIRM_BUTTON)
                     }
                 }
             }

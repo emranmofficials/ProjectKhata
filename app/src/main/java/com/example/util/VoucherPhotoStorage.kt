@@ -110,6 +110,92 @@ object VoucherPhotoStorage {
         }.getOrNull()
     }
 
+    private const val PROFILE_DIR_NAME = "worker_photos"
+    private const val ORG_DIR_NAME = "org_branding"
+    private const val MAX_PROFILE_DIMENSION = 512
+
+    fun persistProfilePhoto(context: Context, sourceUri: Uri): String =
+        persistScopedImage(context, sourceUri, PROFILE_DIR_NAME, "profile", MAX_PROFILE_DIMENSION, 85)
+
+    fun persistOrganizationLogo(context: Context, sourceUri: Uri): String =
+        persistScopedImage(context, sourceUri, ORG_DIR_NAME, "org_logo", MAX_PROFILE_DIMENSION, 90)
+
+    fun persistContractorPhoto(context: Context, sourceUri: Uri): String =
+        persistScopedImage(context, sourceUri, ORG_DIR_NAME, "contractor", MAX_PROFILE_DIMENSION, 85)
+
+    private fun persistScopedImage(
+        context: Context,
+        sourceUri: Uri,
+        dirName: String,
+        filePrefix: String,
+        maxDimension: Int,
+        jpegQuality: Int
+    ): String {
+        return runCatching {
+            val dir = File(context.filesDir, dirName).apply { mkdirs() }
+            val fileName = "${filePrefix}_${UUID.randomUUID().toString().take(12)}.jpg"
+            val targetFile = File(dir, fileName)
+            val baseCanonical = dir.canonicalPath + File.separator
+            if (!targetFile.canonicalPath.startsWith(baseCanonical)) {
+                return sourceUri.toString()
+            }
+
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            context.contentResolver.openInputStream(sourceUri)?.use { input ->
+                BitmapFactory.decodeStream(input, null, bounds)
+            }
+            var sampleSize = 1
+            val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
+            if (maxDim > maxDimension) {
+                while (maxDim / sampleSize > maxDimension) {
+                    sampleSize *= 2
+                }
+            }
+
+            val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+            val bitmap = context.contentResolver.openInputStream(sourceUri)?.use { input ->
+                BitmapFactory.decodeStream(input, null, decodeOpts)
+            }
+
+            if (bitmap != null) {
+                try {
+                    FileOutputStream(targetFile).use { out ->
+                        bitmap.compress(Bitmap.CompressFormat.JPEG, jpegQuality, out)
+                    }
+                    targetFile.absolutePath
+                } finally {
+                    bitmap.recycle()
+                }
+            } else {
+                sourceUri.toString()
+            }
+        }.getOrElse { sourceUri.toString() }
+    }
+
+    fun loadProfileBitmap(context: Context, pathOrUri: String?): Bitmap? {
+        if (pathOrUri.isNullOrBlank()) return null
+        return runCatching {
+            if (pathOrUri.startsWith("content://") || pathOrUri.startsWith("file://")) {
+                val uri = Uri.parse(pathOrUri)
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    BitmapFactory.decodeStream(input)
+                }
+            } else {
+                val file = File(pathOrUri)
+                if (!file.exists()) return@runCatching null
+                val canonical = file.canonicalPath
+                val allowedDirs = listOf(PROFILE_DIR_NAME, ORG_DIR_NAME).map {
+                    File(context.filesDir, it).canonicalPath + File.separator
+                }
+                if (allowedDirs.any { canonical.startsWith(it) }) {
+                    BitmapFactory.decodeFile(file.absolutePath)
+                } else {
+                    null
+                }
+            }
+        }.getOrNull()
+    }
+
     fun safeDialPhone(context: Context, rawPhone: String): Boolean {
         val sanitized = rawPhone.filter { it.isDigit() || it == '+' }
         if (sanitized.isBlank()) return false
@@ -139,6 +225,60 @@ object VoucherPhotoStorage {
                 context.startActivity(fallback)
                 true
             }.getOrDefault(false)
+        }
+    }
+}
+
+/**
+ * Reusable circular profile avatar displaying an uploaded worker/supervisor photo
+ * or falling back cleanly to the first character of the person's name.
+ */
+@Composable
+fun WorkerProfileAvatar(
+    name: String,
+    photoPathOrUri: String?,
+    size: androidx.compose.ui.unit.Dp,
+    backgroundColor: androidx.compose.ui.graphics.Color,
+    contentColor: androidx.compose.ui.graphics.Color,
+    modifier: Modifier = Modifier,
+    fallbackTextSize: androidx.compose.ui.unit.TextUnit = androidx.compose.ui.unit.TextUnit.Unspecified
+) {
+    val context = LocalContext.current
+    var bitmap by remember(photoPathOrUri) { mutableStateOf<Bitmap?>(null) }
+
+    LaunchedEffect(photoPathOrUri) {
+        bitmap = if (photoPathOrUri.isNullOrBlank()) {
+            null
+        } else {
+            withContext(Dispatchers.IO) {
+                VoucherPhotoStorage.loadProfileBitmap(context, photoPathOrUri)
+            }
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(androidx.compose.foundation.shape.CircleShape)
+            .background(backgroundColor),
+        contentAlignment = Alignment.Center
+    ) {
+        val loaded = bitmap
+        if (loaded != null) {
+            Image(
+                bitmap = loaded.asImageBitmap(),
+                contentDescription = name.ifBlank { "Profile Photo" },
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            val initial = name.trim().firstOrNull()?.toString() ?: "শ্র"
+            Text(
+                text = initial,
+                color = contentColor,
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = fallbackTextSize
+            )
         }
     }
 }

@@ -40,6 +40,9 @@ interface ProjectKhataDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertClient(client: ClientEntity)
 
+    @Update
+    suspend fun updateClient(client: ClientEntity)
+
     // --- Designations ---
     @Query("SELECT * FROM designations ORDER BY dailyWage DESC")
     fun getAllDesignations(): Flow<List<DesignationEntity>>
@@ -100,6 +103,9 @@ interface ProjectKhataDao {
 
     @Query("SELECT * FROM attendances WHERE dailyEntryId = :dailyEntryId")
     fun getAttendancesForDailyEntry(dailyEntryId: String): Flow<List<AttendanceEntity>>
+
+    @Query("SELECT * FROM attendances WHERE dailyEntryId = :dailyEntryId")
+    suspend fun getAttendancesForDailyEntrySync(dailyEntryId: String): List<AttendanceEntity>
 
     @Query("SELECT * FROM attendances WHERE workerId = :workerId ORDER BY attendanceDate DESC")
     fun getAttendancesForWorker(workerId: String): Flow<List<AttendanceEntity>>

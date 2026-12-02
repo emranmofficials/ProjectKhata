@@ -47,6 +47,7 @@ fun CreateProjectHeroProgressHeader(
     isSection3Ready: Boolean,
     useEnglish: Boolean,
     useEnglishNums: Boolean,
+    onStepClick: (Int) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val targetProgress = if (totalRequiredCount > 0) {
@@ -168,16 +169,19 @@ fun CreateProjectHeroProgressHeader(
                     HeroStepChip(
                         label = if (useEnglish) "1. Site" else "১. সাইট",
                         done = isSection1Ready,
+                        onClick = { onStepClick(1) },
                         modifier = Modifier.weight(1f)
                     )
                     HeroStepChip(
                         label = if (useEnglish) "2. Contract" else "২. চুক্তি ও বিল",
                         done = isSection2Ready,
+                        onClick = { onStepClick(2) },
                         modifier = Modifier.weight(1f)
                     )
                     HeroStepChip(
                         label = if (useEnglish) "3. Client" else "৩. ক্লায়েন্ট",
                         done = isSection3Ready,
+                        onClick = { onStepClick(3) },
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -190,6 +194,7 @@ fun CreateProjectHeroProgressHeader(
 private fun HeroStepChip(
     label: String,
     done: Boolean,
+    onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Surface(
@@ -200,9 +205,12 @@ private fun HeroStepChip(
             if (done) Color(0xFF86EFAC).copy(alpha = 0.65f) else Color.White.copy(alpha = 0.18f)
         ),
         modifier = modifier
+            .heightIn(min = 38.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
         ) {
@@ -244,12 +252,12 @@ fun ProjectDateSelectorCard(
     val hasValue = formattedDate.isNotBlank()
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = if (isError) StatusUrgentBg.copy(alpha = 0.45f)
+        color = if (isError) MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f)
         else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
         border = BorderStroke(
             1.dp,
             when {
-                isError -> StatusUrgent
+                isError -> MaterialTheme.colorScheme.error
                 hasValue && isRequired -> MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
                 else -> MaterialTheme.colorScheme.outlineVariant
             }
@@ -542,14 +550,14 @@ fun CreateProjectBottomActionBar(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(10.dp))
-                        .background(StatusUrgentBg)
+                        .background(MaterialTheme.colorScheme.errorContainer)
                         .padding(horizontal = 10.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
                         imageVector = Icons.Default.ErrorOutline,
                         contentDescription = null,
-                        tint = StatusUrgent,
+                        tint = MaterialTheme.colorScheme.onErrorContainer,
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
@@ -557,7 +565,7 @@ fun CreateProjectBottomActionBar(
                         text = validationErrorBanner,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = StatusUrgent,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )

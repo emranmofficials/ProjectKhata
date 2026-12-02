@@ -34,8 +34,16 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
 import com.example.data.model.*
 import com.example.ui.components.StatusChip
+import com.example.ui.screens.profile.ClientDetailedProfileScreen
+import com.example.ui.screens.profile.UniqueIdBadge
 import com.example.ui.screens.supervisor.RoleDisplaySettingsCard
 import com.example.ui.screens.supervisor.RoleEmptyStateCard
 import com.example.ui.theme.*
@@ -43,6 +51,12 @@ import com.example.ui.viewmodel.ContractorViewModel
 import com.example.ui.viewmodel.UiState
 import com.example.util.BanglaFormatter
 import com.example.util.ClientBillCalculator
+import com.example.util.VoucherPhotoStorage
+import com.example.util.WorkerProfileAvatar
+import com.example.util.effectiveUniqueCode
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private val ClientBrand = AppRole.CLIENT.accentColor
 
@@ -53,6 +67,7 @@ fun ClientOverviewScreen(
     onGoToProjects: () -> Unit,
     onGoToMaterials: () -> Unit,
     onGoToBilling: () -> Unit,
+    onOpenOrganizationProfile: () -> Unit = {},
     listState: LazyListState = rememberLazyListState(),
     modifier: Modifier = Modifier
 ) {
@@ -164,17 +179,34 @@ fun ClientOverviewScreen(
                                 )
                             }
                             Spacer(modifier = Modifier.width(8.dp))
-                            Surface(
-                                color = Color.White.copy(alpha = 0.16f),
-                                shape = RoundedCornerShape(10.dp)
-                            ) {
-                                Text(
-                                    text = "${BanglaFormatter.toBanglaDigits(clientProjects.size, useEnglishNums)} ${if (useEnglish) "Sites" else "প্রজেক্ট"}",
-                                    color = Color.White,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                )
+                            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Surface(
+                                    color = Color.White.copy(alpha = 0.16f),
+                                    shape = RoundedCornerShape(10.dp)
+                                ) {
+                                    Text(
+                                        text = "${BanglaFormatter.toBanglaDigits(clientProjects.size, useEnglishNums)} ${if (useEnglish) "Sites" else "প্রজেক্ট"}",
+                                        color = Color.White,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                    )
+                                }
+                                client?.let { cl ->
+                                    Surface(
+                                        color = Color.White.copy(alpha = 0.14f),
+                                        shape = RoundedCornerShape(8.dp)
+                                    ) {
+                                        Text(
+                                            text = cl.effectiveUniqueCode(),
+                                            color = Color(0xFFE0E7FF),
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
                             }
                         }
 
@@ -352,6 +384,12 @@ fun ClientOverviewScreen(
                                 modifier = Modifier.size(48.dp)
                             ) {
                                 Icon(Icons.Default.Message, contentDescription = "ঠিকাদারকে মেসেজ পাঠান", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            IconButton(
+                                onClick = onOpenOrganizationProfile,
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                Icon(Icons.Default.Business, contentDescription = if (useEnglish) "Organization Profile" else "প্রতিষ্ঠানের প্রোফাইল", tint = accent)
                             }
                         }
                     }
@@ -579,6 +617,12 @@ fun ClientProjectsScreen(
                                 }
                             )
                         }
+                        UniqueIdBadge(
+                            code = proj.effectiveUniqueCode(),
+                            compact = true,
+                            accentColor = accent,
+                            useEnglish = useEnglish
+                        )
                         Text(
                             text = "${proj.type.banglaLabel} • ${proj.materialScope.banglaLabel} • ${proj.siteAddress}",
                             fontSize = 12.sp,
@@ -605,6 +649,39 @@ fun ClientProjectsScreen(
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = accent
+                            )
+                        }
+                        if (uiState.organization?.showWorkerCountToClient == true) {
+                            val latestAttendanceSummary = remember(uiState.attendances, proj.id) {
+                                val projAtts = uiState.attendances.filter {
+                                    it.projectId == proj.id && it.approvalStatus != ApprovalStatus.REJECTED
+                                }
+                                val latestDate = projAtts.maxOfOrNull { it.attendanceDate }
+                                if (latestDate == null) {
+                                    null
+                                } else {
+                                    val onSiteCount = projAtts.count {
+                                        it.attendanceDate == latestDate &&
+                                            (it.status == AttendanceStatus.PRESENT || it.status == AttendanceStatus.HALF_DAY)
+                                    }
+                                    latestDate to onSiteCount
+                                }
+                            }
+                            StatusChip(
+                                text = if (latestAttendanceSummary != null) {
+                                    val (latestDate, headCount) = latestAttendanceSummary
+                                    val formattedDate = BanglaFormatter.formatBanglaDate(latestDate, useEnglishNums)
+                                    if (useEnglish) {
+                                        "On-site Workers ($formattedDate): ${BanglaFormatter.toBanglaDigits(headCount, useEnglishNums)}"
+                                    } else {
+                                        "সাইটে উপস্থিত শ্রমিক ($formattedDate): ${BanglaFormatter.toBanglaDigits(headCount, useEnglishNums)} জন"
+                                    }
+                                } else {
+                                    if (useEnglish) "On-site Workers: 0 recorded" else "সাইটে উপস্থিত শ্রমিক: এখনো হাজিরা নেই"
+                                },
+                                backgroundColor = AppRole.CLIENT.adaptiveContainer(),
+                                textColor = accent,
+                                modifier = Modifier.testTag("client_project_worker_count_${proj.id}")
                             )
                         }
                         Row(
@@ -1339,7 +1416,7 @@ fun ClientBillingScreen(
             }
         }
 
-        if (uiState.clients.size > 1) {
+        if (uiState.currentAccount?.role == AppRole.CONTRACTOR && uiState.clients.size > 1) {
             item {
                 Card(
                     shape = RoundedCornerShape(14.dp),
@@ -1379,6 +1456,276 @@ fun ClientBillingScreen(
                 viewModel = viewModel,
                 brandColor = ClientBrand,
                 onOpenRoleSwitcher = onOpenRoleSwitcher
+            )
+        }
+    }
+}
+
+@Composable
+fun ClientProfileScreen(
+    uiState: UiState,
+    client: ClientEntity?,
+    viewModel: ContractorViewModel,
+    onOpenRoleSwitcher: () -> Unit,
+    onOpenOrganizationProfile: () -> Unit = {},
+    listState: LazyListState = rememberLazyListState(),
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+    val useEnglish = uiState.isEnglishLanguage
+    val useEnglishNums = uiState.isEnglishNumerals
+    val accent = AppRole.CLIENT.adaptiveAccent()
+
+    val clientProjects = remember(uiState.projects, client, uiState.currentAccount) {
+        when {
+            client != null -> uiState.projects.filter { it.clientId == client.id }
+            uiState.currentAccount?.role == AppRole.CONTRACTOR -> uiState.projects
+            else -> emptyList()
+        }
+    }
+
+    var showDetailedProfile by rememberSaveable { mutableStateOf(false) }
+
+    val photoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null && client != null) {
+            coroutineScope.launch {
+                val saved = withContext(Dispatchers.IO) {
+                    VoucherPhotoStorage.persistProfilePhoto(context, uri)
+                }
+                if (saved.isNotBlank()) {
+                    viewModel.updateClientProfile(
+                        clientId = client.id,
+                        name = client.name,
+                        email = client.email,
+                        address = client.address,
+                        profilePhotoUrl = saved,
+                        updatePhoto = true
+                    )
+                }
+            }
+        }
+    }
+
+    LazyColumn(
+        state = listState,
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .padding(horizontal = 16.dp)
+            .testTag("client_profile_screen"),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(top = 16.dp, bottom = 100.dp)
+    ) {
+        item {
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.BottomEnd) {
+                            WorkerProfileAvatar(
+                                name = client?.name ?: "ক",
+                                photoPathOrUri = client?.profilePhotoUrl,
+                                size = 60.dp,
+                                backgroundColor = ClientBrand,
+                                contentColor = Color.White,
+                                fallbackTextSize = 22.sp,
+                                modifier = Modifier
+                                    .border(2.dp, accent, CircleShape)
+                                    .clickable(enabled = client != null) {
+                                        photoPicker.launch(
+                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                        )
+                                    }
+                            )
+                            Surface(
+                                shape = CircleShape,
+                                color = accent,
+                                modifier = Modifier.size(22.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Default.CameraAlt, contentDescription = null, tint = Color.White, modifier = Modifier.size(12.dp))
+                                }
+                            }
+                        }
+
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(
+                                text = client?.name ?: "ক্লায়েন্ট",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 17.sp,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            if (!client?.mobile.isNullOrBlank()) {
+                                Text(
+                                    text = client?.mobile ?: "",
+                                    fontSize = 13.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Text(
+                                text = "${uiState.organization?.name?.ifBlank { null } ?: "প্রজেক্ট খাতা"} • ${BanglaFormatter.toBanglaDigits(clientProjects.size, useEnglishNums)} ${if (useEnglish) "Projects" else "টি প্রজেক্ট"}",
+                                fontSize = 12.sp,
+                                color = accent,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            client?.let { cl ->
+                                UniqueIdBadge(
+                                    code = cl.effectiveUniqueCode(),
+                                    accentColor = accent,
+                                    useEnglish = useEnglish
+                                )
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilledTonalButton(
+                            onClick = { showDetailedProfile = true },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("cli_detailed_profile_btn")
+                        ) {
+                            Icon(Icons.Default.Badge, contentDescription = null, modifier = Modifier.size(17.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (useEnglish) "Full Profile" else "বিস্তারিত প্রোফাইল",
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Button(
+                            onClick = onOpenOrganizationProfile,
+                            colors = ButtonDefaults.buttonColors(containerColor = ClientBrand, contentColor = Color.White),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("cli_org_profile_btn")
+                        ) {
+                            Icon(Icons.Default.Business, contentDescription = null, modifier = Modifier.size(17.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (useEnglish) "Org Profile" else "প্রতিষ্ঠানের প্রোফাইল",
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    uiState.organization?.contractorMobile?.takeIf { it.isNotBlank() }?.let { phone ->
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = { VoucherPhotoStorage.safeDialPhone(context, phone) },
+                                border = BorderStroke(1.dp, accent),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                            ) {
+                                Icon(Icons.Default.Call, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(if (useEnglish) "Call Contractor" else "ঠিকাদারকে কল", color = accent, fontWeight = FontWeight.Bold, maxLines = 1)
+                            }
+                            OutlinedButton(
+                                onClick = { VoucherPhotoStorage.safeSendSms(context, phone) },
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                            ) {
+                                Icon(Icons.Default.Message, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(if (useEnglish) "SMS" else "মেসেজ", fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (uiState.currentAccount?.role == AppRole.CONTRACTOR && uiState.clients.size > 1) {
+            item {
+                Card(
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = if (useEnglish) "Switch Client Profile" else "অন্য ক্লায়েন্ট প্রোফাইল দেখুন",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            uiState.clients.forEach { cl ->
+                                FilterChip(
+                                    selected = cl.id == client?.id,
+                                    onClick = { viewModel.setActiveClient(cl.id) },
+                                    label = { Text(cl.name) }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            RoleDisplaySettingsCard(
+                uiState = uiState,
+                viewModel = viewModel,
+                brandColor = ClientBrand,
+                onOpenRoleSwitcher = onOpenRoleSwitcher
+            )
+        }
+    }
+
+    if (showDetailedProfile) {
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = { showDetailedProfile = false },
+            properties = androidx.compose.ui.window.DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false
+            )
+        ) {
+            ClientDetailedProfileScreen(
+                uiState = uiState,
+                client = client,
+                clientProjects = clientProjects,
+                viewModel = viewModel,
+                onBack = { showDetailedProfile = false },
+                onOpenOrganizationProfile = {
+                    showDetailedProfile = false
+                    onOpenOrganizationProfile()
+                }
             )
         }
     }

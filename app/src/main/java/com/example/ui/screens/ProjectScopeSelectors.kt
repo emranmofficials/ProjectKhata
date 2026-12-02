@@ -373,13 +373,13 @@ private fun ConfirmationStatusPill(
     useEnglish: Boolean
 ) {
     val bgColor = when {
-        isConfirmed -> StatusSuccessBg
-        isError -> StatusUrgentBg
-        else -> StatusWarningBg
+        isConfirmed -> StatusSuccess.copy(alpha = 0.14f)
+        isError -> MaterialTheme.colorScheme.errorContainer
+        else -> StatusWarning.copy(alpha = 0.14f)
     }
     val fgColor = when {
         isConfirmed -> StatusSuccess
-        isError -> StatusUrgent
+        isError -> MaterialTheme.colorScheme.onErrorContainer
         else -> StatusWarning
     }
     val text = when {
@@ -425,12 +425,12 @@ private fun ScopeChoiceCard(
 ) {
     val containerColor = when {
         selected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
-        isError -> StatusUrgentBg.copy(alpha = 0.35f)
+        isError -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f)
         else -> MaterialTheme.colorScheme.surface
     }
     val borderColor = when {
         selected -> MaterialTheme.colorScheme.primary
-        isError -> StatusUrgent.copy(alpha = 0.7f)
+        isError -> MaterialTheme.colorScheme.error.copy(alpha = 0.75f)
         else -> MaterialTheme.colorScheme.outlineVariant
     }
 

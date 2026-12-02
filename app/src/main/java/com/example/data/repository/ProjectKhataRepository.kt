@@ -3,6 +3,9 @@ package com.example.data.repository
 import com.example.data.dao.ProjectKhataDao
 import com.example.data.model.*
 import com.example.util.PasswordHasher
+import com.example.util.UniqueCodeGenerator
+import com.example.util.effectiveContractorCode
+import com.example.util.effectiveUniqueCode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -108,14 +111,77 @@ class ProjectKhataRepository(private val dao: ProjectKhataDao) {
     }
 
     suspend fun updateOrganization(org: OrganizationEntity) {
-        dao.insertOrUpdateOrganization(org)
-        logAudit(
-            actorName = org.contractorName,
-            action = "প্রতিষ্ঠান তথ্য আপডেট",
-            target = org.name,
-            oldVal = "পূর্বের তথ্য",
-            newVal = "${org.name}, মোবাইল: ${org.contractorMobile}"
+        val normalizedOrg = org.copy(
+            uniqueCode = org.effectiveUniqueCode(),
+            contractorUniqueCode = org.effectiveContractorCode()
         )
+        dao.insertOrUpdateOrganization(normalizedOrg)
+        dao.getPrimaryAuthAccountByRole(AppRole.CONTRACTOR)?.let { account ->
+            if (account.fullName != normalizedOrg.contractorName ||
+                account.organizationName != normalizedOrg.name ||
+                account.uniqueCode != normalizedOrg.contractorUniqueCode
+            ) {
+                dao.updateAuthAccount(
+                    account.copy(
+                        fullName = normalizedOrg.contractorName.ifBlank { account.fullName },
+                        organizationName = normalizedOrg.name.ifBlank { account.organizationName },
+                        uniqueCode = normalizedOrg.contractorUniqueCode
+                    )
+                )
+            }
+        }
+        logAudit(
+            actorName = normalizedOrg.contractorName,
+            action = "প্রতিষ্ঠান তথ্য আপডেট",
+            target = "${normalizedOrg.name} (${normalizedOrg.uniqueCode})",
+            oldVal = "পূর্বের তথ্য",
+            newVal = "${normalizedOrg.name}, মোবাইল: ${normalizedOrg.contractorMobile}"
+        )
+    }
+
+    suspend fun updateClientProfile(
+        clientId: String,
+        name: String,
+        email: String,
+        address: String,
+        profilePhotoUrl: String? = null,
+        updatePhoto: Boolean = false
+    ): Boolean {
+        val current = dao.getClientById(clientId) ?: return false
+        val cleanName = name.trim().ifBlank { current.name }
+        val cleanEmail = PasswordHasher.normalizeEmail(email)
+        val cleanAddress = address.trim()
+        val resolvedPhoto = if (updatePhoto) {
+            profilePhotoUrl?.trim()?.takeIf { it.isNotBlank() }
+        } else {
+            current.profilePhotoUrl
+        }
+        val updated = current.copy(
+            name = cleanName,
+            email = cleanEmail,
+            address = cleanAddress,
+            profilePhotoUrl = resolvedPhoto,
+            uniqueCode = current.effectiveUniqueCode()
+        )
+        dao.updateClient(updated)
+        dao.getAuthAccountByLinkedEntityId(clientId)?.let { account ->
+            dao.updateAuthAccount(
+                account.copy(
+                    fullName = cleanName,
+                    email = cleanEmail,
+                    uniqueCode = updated.effectiveUniqueCode()
+                )
+            )
+        }
+        logAudit(
+            actorName = cleanName,
+            actorRole = "ক্লায়েন্ট (Client)",
+            action = "ক্লায়েন্ট প্রোফাইল আপডেট",
+            target = "${updated.name} (${updated.uniqueCode})",
+            oldVal = current.name,
+            newVal = "ইমেইল: $cleanEmail, ঠিকানা: $cleanAddress"
+        )
+        return true
     }
 
     suspend fun createProject(
@@ -159,16 +225,19 @@ class ProjectKhataRepository(private val dao: ProjectKhataDao) {
                 name = clientName.trim(),
                 mobile = normalizedClientMobile.ifBlank { clientMobile.trim() },
                 email = cleanClientEmail,
-                address = cleanClientAddress
+                address = cleanClientAddress,
+                uniqueCode = UniqueCodeGenerator.generateCode("CLT")
             )
             dao.insertClient(client)
         } else if (
+            client.uniqueCode.isBlank() ||
             (client.email.isBlank() && cleanClientEmail.isNotBlank()) ||
             (client.address.isBlank() && cleanClientAddress.isNotBlank())
         ) {
             client = client.copy(
                 email = client.email.ifBlank { cleanClientEmail },
-                address = client.address.ifBlank { cleanClientAddress }
+                address = client.address.ifBlank { cleanClientAddress },
+                uniqueCode = client.effectiveUniqueCode()
             )
             dao.insertClient(client)
         }
@@ -188,7 +257,8 @@ class ProjectKhataRepository(private val dao: ProjectKhataDao) {
                     passwordSalt = hashed.saltHex,
                     passwordHash = hashed.hashHex,
                     mustChangePassword = true,
-                    isActive = true
+                    isActive = true,
+                    uniqueCode = client.effectiveUniqueCode()
                 )
             )
         }
@@ -235,7 +305,8 @@ class ProjectKhataRepository(private val dao: ProjectKhataDao) {
             advancePaymentAmount = resolvedAdvancePayment,
             milestoneTerms = milestoneTerms.trim(),
             dailyWorkerCountEstimate = dailyWorkerCountEstimate,
-            overtimeHourlyRate = overtimeHourlyRate
+            overtimeHourlyRate = overtimeHourlyRate,
+            uniqueCode = UniqueCodeGenerator.generateCode("PRJ")
         )
         dao.insertProject(project)
 
@@ -334,6 +405,9 @@ class ProjectKhataRepository(private val dao: ProjectKhataDao) {
         designationId: String,
         isSupervisor: Boolean,
         assignedProjectIds: List<String>,
+        profilePhotoUrl: String? = null,
+        customDailyWage: Double? = null,
+        customHourlyOvertimeRate: Double? = null,
         fatherName: String = "",
         nidNumber: String = "",
         bloodGroup: String = "",
@@ -355,6 +429,9 @@ class ProjectKhataRepository(private val dao: ProjectKhataDao) {
             designationId = designationId,
             isSupervisor = isSupervisor,
             isActive = true,
+            profilePhotoUrl = profilePhotoUrl?.trim()?.takeIf { it.isNotBlank() },
+            customDailyWage = customDailyWage?.takeIf { it > 0.0 },
+            customHourlyOvertimeRate = customHourlyOvertimeRate?.takeIf { it >= 0.0 },
             fatherName = fatherName.trim(),
             nidNumber = nidNumber.trim(),
             bloodGroup = bloodGroup.trim(),
@@ -368,7 +445,8 @@ class ProjectKhataRepository(private val dao: ProjectKhataDao) {
             paymentMethodPreference = paymentMethodPreference.trim().ifBlank { "ক্যাশ (Cash)" },
             paymentAccountNumber = paymentAccountNumber.trim(),
             specialNotes = specialNotes.trim(),
-            assignedProjectIds = assignedProjectIds.joinToString(",")
+            assignedProjectIds = assignedProjectIds.joinToString(","),
+            uniqueCode = UniqueCodeGenerator.generateCode(if (isSupervisor) "SUP" else "WRK")
         )
         dao.insertWorker(worker)
         // Provision matching local auth account using initial last-6-digit rule (hashed)
@@ -387,16 +465,18 @@ class ProjectKhataRepository(private val dao: ProjectKhataDao) {
                     passwordSalt = hashed.saltHex,
                     passwordHash = hashed.hashHex,
                     mustChangePassword = true,
-                    isActive = true
+                    isActive = true,
+                    uniqueCode = worker.effectiveUniqueCode()
                 )
             )
         }
+        val wageInfo = worker.customDailyWage?.let { ", দৈনিক মজুরি: ৳${it.toLong()}" }.orEmpty()
         logAudit(
             actorName = "ঠিকাদার",
             action = if (isSupervisor) "নতুন সুপারভাইজার নিবন্ধন" else "নতুন শ্রমিক নিবন্ধন",
             target = "${worker.name} ($mobile)",
             oldVal = "",
-            newVal = "পদ আইডি: $designationId, দক্ষতা: ${worker.skillLevel}, রক্তের গ্রুপ: ${worker.bloodGroup.ifBlank { "N/A" }}, পেমেন্ট: ${worker.paymentMethodPreference}"
+            newVal = "পদ আইডি: $designationId$wageInfo, দক্ষতা: ${worker.skillLevel}"
         )
         return worker
     }
@@ -427,6 +507,11 @@ class ProjectKhataRepository(private val dao: ProjectKhataDao) {
         newName: String,
         newDesignationId: String,
         newMobile: String? = null,
+        profilePhotoUrl: String? = null,
+        updatePhoto: Boolean = false,
+        customDailyWage: Double? = null,
+        customHourlyOvertimeRate: Double? = null,
+        updateCustomWages: Boolean = false,
         fatherName: String? = null,
         nidNumber: String? = null,
         bloodGroup: String? = null,
@@ -446,10 +531,28 @@ class ProjectKhataRepository(private val dao: ProjectKhataDao) {
         } else {
             current.mobile
         }
+        val resolvedPhoto = if (updatePhoto) {
+            profilePhotoUrl?.trim()?.takeIf { it.isNotBlank() }
+        } else {
+            current.profilePhotoUrl
+        }
+        val resolvedDailyWage = if (updateCustomWages) {
+            customDailyWage?.takeIf { it > 0.0 }
+        } else {
+            current.customDailyWage
+        }
+        val resolvedOtRate = if (updateCustomWages) {
+            customHourlyOvertimeRate?.takeIf { it >= 0.0 }
+        } else {
+            current.customHourlyOvertimeRate
+        }
         val updated = current.copy(
             name = newName.trim(),
             designationId = newDesignationId,
             mobile = resolvedMobile,
+            profilePhotoUrl = resolvedPhoto,
+            customDailyWage = resolvedDailyWage,
+            customHourlyOvertimeRate = resolvedOtRate,
             fatherName = fatherName?.trim() ?: current.fatherName,
             nidNumber = nidNumber?.trim() ?: current.nidNumber,
             bloodGroup = bloodGroup?.trim() ?: current.bloodGroup,
@@ -464,14 +567,122 @@ class ProjectKhataRepository(private val dao: ProjectKhataDao) {
             specialNotes = specialNotes?.trim() ?: current.specialNotes
         )
         dao.updateWorker(updated)
+
+        // Keep linked AuthAccountEntity synchronized (and re-hash last 6 digits if mobile changed pre-login)
+        val oldNormalizedMobile = PasswordHasher.normalizeBangladeshiMobile(current.mobile)
+        val newNormalizedMobile = PasswordHasher.normalizeBangladeshiMobile(resolvedMobile)
+        val linkedAuth = dao.getAuthAccountByLinkedEntityId(workerId)
+            ?: if (oldNormalizedMobile.length >= 6) dao.getAuthAccountByMobile(oldNormalizedMobile) else null
+        if (linkedAuth != null) {
+            val mobileChanged = !current.hasLoggedIn && newNormalizedMobile.length >= 6 && newNormalizedMobile != linkedAuth.mobile
+            if (mobileChanged) {
+                val hashed = withContext(Dispatchers.Default) {
+                    PasswordHasher.hashPassword(newNormalizedMobile.takeLast(6))
+                }
+                dao.updateAuthAccount(
+                    linkedAuth.copy(
+                        mobile = newNormalizedMobile,
+                        fullName = updated.name,
+                        passwordSalt = hashed.saltHex,
+                        passwordHash = hashed.hashHex,
+                        mustChangePassword = true
+                    )
+                )
+            } else if (linkedAuth.fullName != updated.name) {
+                dao.updateAuthAccount(linkedAuth.copy(fullName = updated.name))
+            }
+        }
+
         logAudit(
             actorName = "ঠিকাদার",
-            action = "শ্রমিকের তথ্য সম্পাদনা",
+            action = if (current.isSupervisor) "সুপারভাইজারের তথ্য সম্পাদনা" else "শ্রমিকের তথ্য সম্পাদনা",
             target = updated.name,
             oldVal = "${current.name}, পদ: ${current.designationId}",
             newVal = "${updated.name}, পদ: ${updated.designationId}, দক্ষতা: ${updated.skillLevel}"
         )
         return true
+    }
+
+    /**
+     * Promotes an existing non-supervisor worker to Supervisor:
+     * - Sets `isSupervisor = true`
+     * - Preserves the 6-character unique code suffix while switching prefix WRK- -> SUP-
+     * - Updates linked AuthAccountEntity role to AppRole.SUPERVISOR and uniqueCode
+     * - Optionally updates designation and merges assigned project IDs
+     * - Logs an immutable audit entry
+     */
+    suspend fun promoteWorkerToSupervisor(
+        workerId: String,
+        newDesignationId: String? = null,
+        assignedProjectIds: List<String> = emptyList()
+    ): WorkerEntity? {
+        val current = dao.getWorkerByIdSync(workerId) ?: return null
+        if (current.isSupervisor) return current
+
+        val oldCode = current.effectiveUniqueCode()
+        val newCode = UniqueCodeGenerator.swapPrefixPreservingSuffix(
+            existingCode = oldCode,
+            newPrefix = "SUP",
+            seedId = current.id
+        )
+        val resolvedDesignationId = newDesignationId?.trim()?.takeIf { it.isNotBlank() }
+            ?: current.designationId
+        val existingProjectIds = current.assignedProjectIds
+            .split(",")
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+        val mergedProjectIds = (existingProjectIds + assignedProjectIds.map { it.trim() }.filter { it.isNotBlank() })
+            .distinct()
+            .joinToString(",")
+
+        val updated = current.copy(
+            isSupervisor = true,
+            designationId = resolvedDesignationId,
+            assignedProjectIds = mergedProjectIds,
+            uniqueCode = newCode
+        )
+        dao.updateWorker(updated)
+
+        val normalizedMobile = PasswordHasher.normalizeBangladeshiMobile(current.mobile)
+        val existingAuth = dao.getAuthAccountByLinkedEntityId(workerId)
+            ?: if (normalizedMobile.length >= 6) dao.getAuthAccountByMobile(normalizedMobile) else null
+        if (existingAuth != null) {
+            dao.updateAuthAccount(
+                existingAuth.copy(
+                    role = AppRole.SUPERVISOR,
+                    uniqueCode = newCode,
+                    fullName = updated.name,
+                    linkedEntityId = updated.id
+                )
+            )
+        } else if (normalizedMobile.length >= 6) {
+            val hashed = withContext(Dispatchers.Default) {
+                PasswordHasher.hashPassword(normalizedMobile.takeLast(6))
+            }
+            dao.insertAuthAccount(
+                AuthAccountEntity(
+                    id = "auth_" + UUID.randomUUID().toString().take(8),
+                    mobile = normalizedMobile,
+                    fullName = updated.name,
+                    role = AppRole.SUPERVISOR,
+                    linkedEntityId = updated.id,
+                    passwordSalt = hashed.saltHex,
+                    passwordHash = hashed.hashHex,
+                    mustChangePassword = true,
+                    isActive = updated.isActive,
+                    uniqueCode = newCode
+                )
+            )
+        }
+
+        logAudit(
+            actorName = "ঠিকাদার",
+            action = "শ্রমিককে সুপারভাইজারে পদোন্নতি",
+            target = "${updated.name} (${updated.mobile})",
+            oldVal = "শ্রমিক ($oldCode), পদ আইডি: ${current.designationId}",
+            newVal = "সুপারভাইজার ($newCode), পদ আইডি: $resolvedDesignationId"
+        )
+        return updated
     }
 
     /**
@@ -534,6 +745,22 @@ class ProjectKhataRepository(private val dao: ProjectKhataDao) {
             note = if (reason.isNotEmpty()) "${entry.note} | মন্তব্য: $reason" else entry.note
         )
         dao.updateDailyEntry(updated)
+        val linkedAttendances = dao.getAttendancesForDailyEntrySync(entry.id)
+        if (linkedAttendances.isNotEmpty()) {
+            val targetStatus = if (approve) ApprovalStatus.APPROVED else ApprovalStatus.REJECTED
+            val updatedAttendances = linkedAttendances.map { att ->
+                att.copy(
+                    approvalStatus = targetStatus,
+                    approvalNote = when {
+                        reason.isNotBlank() -> reason
+                        approve && att.isBackdated -> "ব্যাকডেটেড এন্ট্রি অনুমোদিত"
+                        !approve -> "ব্যাকডেটেড এন্ট্রি বাতিল"
+                        else -> att.approvalNote
+                    }
+                )
+            }
+            dao.insertAttendances(updatedAttendances)
+        }
         logAudit(
             actorName = "ঠিকাদার",
             action = if (approve) "দৈনিক এন্ট্রি অনুমোদন" else "দৈনিক এন্ট্রি পুনরায় খোলা",
@@ -810,7 +1037,9 @@ class ProjectKhataRepository(private val dao: ProjectKhataDao) {
         organizationName: String,
         organizationAddress: String,
         organizationPhone: String = "",
-        email: String
+        email: String,
+        organizationLogoUrl: String? = null,
+        contractorPhotoUrl: String? = null
     ): AuthResult {
         ensureDefaultDesignations()
         val cleanName = fullName.trim()
@@ -875,14 +1104,20 @@ class ProjectKhataRepository(private val dao: ProjectKhataDao) {
         }
 
         // CT-01, CT-A2: Configure the contractor's single organization profile
+        val orgUniqueCode = UniqueCodeGenerator.generateCode("ORG")
+        val contractorUniqueCode = UniqueCodeGenerator.generateCode("CTR")
         val orgEntity = OrganizationEntity(
             id = "org_1",
+            uniqueCode = orgUniqueCode,
+            contractorUniqueCode = contractorUniqueCode,
             name = cleanOrg,
             address = cleanAddress,
             phone = cleanOrgPhone.ifBlank { mobile },
             contractorName = cleanName,
             contractorMobile = mobile,
             contractorEmail = normalizedEmail,
+            logoPhotoUrl = organizationLogoUrl?.takeIf { it.isNotBlank() },
+            contractorPhotoUrl = contractorPhotoUrl?.takeIf { it.isNotBlank() },
             isSetupComplete = true
         )
         dao.insertOrUpdateOrganization(orgEntity)
@@ -898,7 +1133,8 @@ class ProjectKhataRepository(private val dao: ProjectKhataDao) {
             passwordSalt = hashed.saltHex,
             passwordHash = hashed.hashHex,
             mustChangePassword = false,
-            isActive = true
+            isActive = true,
+            uniqueCode = contractorUniqueCode
         )
         dao.insertAuthAccount(newAccount)
 
@@ -992,8 +1228,8 @@ class ProjectKhataRepository(private val dao: ProjectKhataDao) {
             allocations: List<PaymentAllocationEntity>
         ): MemberDetails {
             val desig = designations.find { it.id == worker.designationId }
-            val dailyWage = desig?.dailyWage ?: 800.0
-            val overtimeRate = desig?.hourlyOvertimeRate ?: 120.0
+            val dailyWage = worker.effectiveDailyWage(desig)
+            val overtimeRate = worker.effectiveOvertimeRate(desig)
             val halfDayWage = dailyWage * (desig?.halfDayRatio ?: 0.5)
 
             val projectMap = projects.associateBy { it.id }
@@ -1099,7 +1335,8 @@ class ProjectKhataRepository(private val dao: ProjectKhataDao) {
                 remainingDueWage = (totalEarned - totalPaid).coerceAtLeast(0.0),
                 attendanceHistory = attendanceRecords,
                 paymentHistory = paymentRecords,
-                availableProjects = distinctProjectsInHistory
+                availableProjects = distinctProjectsInHistory,
+                uniqueCode = worker.effectiveUniqueCode()
             )
         }
     }

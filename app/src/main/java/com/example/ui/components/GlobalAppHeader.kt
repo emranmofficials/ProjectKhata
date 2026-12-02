@@ -1,6 +1,6 @@
 package com.example.ui.components
 
-import androidx.compose.foundation.BorderStroke
+import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -9,17 +9,18 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -28,11 +29,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.model.AppRole
+import com.example.util.VoucherPhotoStorage
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Global App Header Component:
  * - Left: App Logo + App Name ("প্রজেক্ট খাতা") • Organization / Active User Subtitle
- * - Right: Contrast-adaptive Role Switcher Pill (4 Roles) + Notification Bell (Contractor) + User Avatar
+ * - Right: Notification Bell (Contractor) + User Avatar
  * - Enforces >= 48dp accessible touch targets and Dark/Light theme legibility.
  */
 @Composable
@@ -45,11 +49,27 @@ fun GlobalAppHeader(
     activeRole: AppRole = AppRole.CONTRACTOR,
     useEnglish: Boolean = false,
     showNotifications: Boolean = true,
-    onRoleSwitchClick: (() -> Unit)? = null,
+    orgLogoUrl: String? = null,
+    userPhotoUrl: String? = null,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val roleBrand = activeRole.accentColor
     val roleAccent = activeRole.adaptiveAccent()
+
+    var orgLogoBitmap by remember(orgLogoUrl) { mutableStateOf<Bitmap?>(null) }
+    var userPhotoBitmap by remember(userPhotoUrl) { mutableStateOf<Bitmap?>(null) }
+
+    LaunchedEffect(orgLogoUrl) {
+        orgLogoBitmap = if (orgLogoUrl.isNullOrBlank()) null else {
+            withContext(Dispatchers.IO) { VoucherPhotoStorage.loadProfileBitmap(context, orgLogoUrl) }
+        }
+    }
+    LaunchedEffect(userPhotoUrl) {
+        userPhotoBitmap = if (userPhotoUrl.isNullOrBlank()) null else {
+            withContext(Dispatchers.IO) { VoucherPhotoStorage.loadProfileBitmap(context, userPhotoUrl) }
+        }
+    }
 
     Surface(
         color = MaterialTheme.colorScheme.surface,
@@ -90,12 +110,22 @@ fun GlobalAppHeader(
                             .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(10.dp)),
                         contentAlignment = Alignment.Center
                     ) {
-                        Image(
-                            painter = painterResource(id = R.drawable.app_logo_icon_1793904556653),
-                            contentDescription = "প্রজেক্ট খাতা লোগো",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
+                        val loadedLogo = orgLogoBitmap
+                        if (loadedLogo != null) {
+                            Image(
+                                bitmap = loadedLogo.asImageBitmap(),
+                                contentDescription = orgName.ifBlank { "প্রজেক্ট খাতা লোগো" },
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            Image(
+                                painter = painterResource(id = R.drawable.app_logo_icon_1793904556653),
+                                contentDescription = "প্রজেক্ট খাতা লোগো",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
                     }
 
                     Spacer(modifier = Modifier.width(9.dp))
@@ -123,56 +153,11 @@ fun GlobalAppHeader(
 
                 Spacer(modifier = Modifier.width(4.dp))
 
-                // RIGHT: Role Switcher Pill + Notification Bell + User Avatar
+                // RIGHT: Notification Bell + User Avatar
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(0.dp)
                 ) {
-                    if (onRoleSwitchClick != null) {
-                        Box(
-                            modifier = Modifier
-                                .defaultMinSize(minHeight = 48.dp)
-                                .clip(RoundedCornerShape(24.dp))
-                                .clickable(onClick = onRoleSwitchClick)
-                                .padding(horizontal = 2.dp, vertical = 5.dp)
-                                .testTag("header_role_switcher_pill"),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Surface(
-                                color = roleAccent.copy(alpha = 0.14f),
-                                shape = RoundedCornerShape(20.dp),
-                                border = BorderStroke(1.dp, roleAccent.copy(alpha = 0.42f))
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
-                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = activeRole.icon(),
-                                        contentDescription = null,
-                                        tint = roleAccent,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                    Text(
-                                        text = if (useEnglish) activeRole.labelEn else activeRole.labelBn,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = roleAccent,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Icon(
-                                        imageVector = Icons.Default.KeyboardArrowDown,
-                                        contentDescription = if (useEnglish) "Switch role" else "রোল পরিবর্তন",
-                                        tint = roleAccent,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-
                     if (showNotifications) {
                         IconButton(
                             onClick = onNotificationClick,
@@ -198,7 +183,7 @@ fun GlobalAppHeader(
                             ) {
                                 Icon(
                                     imageVector = if (notificationCount > 0) Icons.Filled.Notifications else Icons.Outlined.Notifications,
-                                    contentDescription = "বিজ্ঞপ্তি",
+                                    contentDescription = if (useEnglish) "Notifications" else "বিজ্ঞপ্তি",
                                     tint = if (notificationCount > 0) roleAccent else MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(22.dp)
                                 )
@@ -220,12 +205,22 @@ fun GlobalAppHeader(
                                 .border(1.5.dp, roleAccent, CircleShape),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Person,
-                                contentDescription = "ইউজার প্রোফাইল",
-                                tint = roleAccent,
-                                modifier = Modifier.size(19.dp)
-                            )
+                            val loadedUserPhoto = userPhotoBitmap
+                            if (loadedUserPhoto != null) {
+                                Image(
+                                    bitmap = loadedUserPhoto.asImageBitmap(),
+                                    contentDescription = if (useEnglish) "User profile" else "ইউজার প্রোফাইল",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Default.Person,
+                                    contentDescription = if (useEnglish) "User profile" else "ইউজার প্রোফাইল",
+                                    tint = roleAccent,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
                         }
                     }
                 }

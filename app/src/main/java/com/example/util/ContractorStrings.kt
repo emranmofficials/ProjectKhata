@@ -24,6 +24,10 @@ object ContractorStrings {
     const val ACTION_EDIT_MOBILE = "মোবাইল সম্পাদনা"
     const val ACTION_CALL = "কল করুন"
     const val ACTION_SMS = "মেসেজ"
+    const val ACTION_PROMOTE_SUPERVISOR = "সুপারভাইজারে পদোন্নতি"
+    const val PROMOTE_DIALOG_TITLE = "সুপারভাইজার পদে পদোন্নতি"
+    const val PROMOTE_DIALOG_SUBTITLE = "মূল ৬ অক্ষরের কোড অপরিবর্তিত থাকবে, শুধু শুরুর ধরন WRK থেকে SUP হবে।"
+    const val PROMOTE_CONFIRM_BUTTON = "পদোন্নতি নিশ্চিত করুন"
 
     // Status & Login Chips
     const val STATUS_ACTIVE = "সক্রিয়"
@@ -33,12 +37,12 @@ object ContractorStrings {
     const val MOBILE_EDIT_LOCKED_MSG = "প্রথম লগইনের পর মোবাইল নম্বর পরিবর্তন করা যাবে না।"
     const val MOBILE_EDIT_ALLOWED_MSG = "প্রথম লগইনের আগে মোবাইল নম্বর পরিবর্তনযোগ্য।"
 
-    // Section 2: Wage Info (Read-Only)
-    const val SECTION_WAGE_INFO = "মজুরির তথ্য (শুধু পড়া)"
+    // Section 2: Wage Info
+    const val SECTION_WAGE_INFO = "মজুরির তথ্য"
     const val DAILY_WAGE_LABEL = "দৈনিক মজুরি"
     const val OVERTIME_RATE_LABEL = "ওভারটাইম হার (প্রতি ঘণ্টা)"
     const val HALF_DAY_WAGE_LABEL = "অর্ধদিবসের মজুরি (দৈনিকের অর্ধেক)"
-    const val READ_ONLY_FROM_DESIGNATION = "পদ থেকে নির্ধারিত • সম্পাদনাযোগ্য নয়"
+    const val READ_ONLY_FROM_DESIGNATION = "ব্যক্তিগত বা পদ ভিত্তিক মজুরি • সম্পাদনাযোগ্য"
 
     // Section 3: Statistics & Time Period Segments
     const val SECTION_STATISTICS = "পরিসংখ্যান"

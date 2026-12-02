@@ -14,6 +14,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -142,14 +144,14 @@ fun ProjectFormSectionCard(
                 if (!requiredBadgeText.isNullOrBlank()) {
                     Surface(
                         shape = RoundedCornerShape(50),
-                        color = StatusUrgentBg,
-                        border = BorderStroke(1.dp, StatusUrgent.copy(alpha = 0.25f))
+                        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.75f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.3f))
                     ) {
                         Text(
                             text = requiredBadgeText,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = StatusUrgent,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                         )
                     }
@@ -621,12 +623,16 @@ private fun LiveCalculationStrip(
     valueText: String,
     isHighlighted: Boolean
 ) {
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val successBg = if (isDark) Color(0xFF16A34A).copy(alpha = 0.18f) else StatusSuccess.copy(alpha = 0.12f)
+    val successFg = if (isDark) Color(0xFF4ADE80) else StatusSuccess
+
     Surface(
         shape = RoundedCornerShape(12.dp),
-        color = if (isHighlighted) StatusSuccessBg else MaterialTheme.colorScheme.surface,
+        color = if (isHighlighted) successBg else MaterialTheme.colorScheme.surface,
         border = BorderStroke(
             1.dp,
-            if (isHighlighted) StatusSuccess.copy(alpha = 0.35f) else MaterialTheme.colorScheme.outlineVariant
+            if (isHighlighted) successFg.copy(alpha = 0.35f) else MaterialTheme.colorScheme.outlineVariant
         ),
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -642,7 +648,7 @@ private fun LiveCalculationStrip(
                 Icon(
                     imageVector = Icons.Default.Calculate,
                     contentDescription = null,
-                    tint = if (isHighlighted) StatusSuccess else MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = if (isHighlighted) successFg else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
@@ -650,7 +656,7 @@ private fun LiveCalculationStrip(
                     text = label,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
-                    color = if (isHighlighted) StatusSuccess else MaterialTheme.colorScheme.onSurfaceVariant
+                    color = if (isHighlighted) successFg else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             Spacer(modifier = Modifier.width(8.dp))
@@ -658,7 +664,7 @@ private fun LiveCalculationStrip(
                 text = valueText,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Bold,
-                color = if (isHighlighted) StatusSuccess else MaterialTheme.colorScheme.onSurface
+                color = if (isHighlighted) successFg else MaterialTheme.colorScheme.onSurface
             )
         }
     }
@@ -668,8 +674,8 @@ private fun LiveCalculationStrip(
 fun ClientIsolationShieldCard(useEnglish: Boolean) {
     Surface(
         shape = RoundedCornerShape(12.dp),
-        color = StatusInfoBg.copy(alpha = 0.65f),
-        border = BorderStroke(1.dp, StatusInfo.copy(alpha = 0.25f)),
+        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
@@ -679,7 +685,7 @@ fun ClientIsolationShieldCard(useEnglish: Boolean) {
             Icon(
                 imageVector = Icons.Default.Shield,
                 contentDescription = null,
-                tint = StatusInfo,
+                tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier
                     .padding(top = 2.dp)
                     .size(20.dp)
@@ -693,7 +699,7 @@ fun ClientIsolationShieldCard(useEnglish: Boolean) {
                 },
                 fontSize = 12.sp,
                 lineHeight = 17.sp,
-                color = StatusInfo
+                color = MaterialTheme.colorScheme.onPrimaryContainer
             )
         }
     }
@@ -706,12 +712,18 @@ fun ClientMobileStatusBanner(
     normalizedMobile: String,
     useEnglish: Boolean
 ) {
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val successBg = if (isDark) Color(0xFF16A34A).copy(alpha = 0.18f) else StatusSuccess.copy(alpha = 0.12f)
+    val successFg = if (isDark) Color(0xFF4ADE80) else StatusSuccess
+    val warningBg = if (isDark) Color(0xFFD97706).copy(alpha = 0.18f) else StatusWarning.copy(alpha = 0.12f)
+    val warningFg = if (isDark) Color(0xFFFBBF24) else StatusWarning
+
     when {
         matchedClient != null -> {
             Surface(
                 shape = RoundedCornerShape(12.dp),
-                color = StatusSuccessBg,
-                border = BorderStroke(1.dp, StatusSuccess.copy(alpha = 0.35f)),
+                color = successBg,
+                border = BorderStroke(1.dp, successFg.copy(alpha = 0.35f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
@@ -721,7 +733,7 @@ fun ClientMobileStatusBanner(
                     Icon(
                         imageVector = Icons.Default.VerifiedUser,
                         contentDescription = null,
-                        tint = StatusSuccess,
+                        tint = successFg,
                         modifier = Modifier.size(20.dp)
                     )
                     Spacer(modifier = Modifier.width(10.dp))
@@ -733,7 +745,7 @@ fun ClientMobileStatusBanner(
                         },
                         fontSize = 12.sp,
                         lineHeight = 17.sp,
-                        color = StatusSuccess,
+                        color = successFg,
                         fontWeight = FontWeight.Medium
                     )
                 }
@@ -743,8 +755,8 @@ fun ClientMobileStatusBanner(
             val lastSix = normalizedMobile.takeLast(6)
             Surface(
                 shape = RoundedCornerShape(12.dp),
-                color = StatusWarningBg,
-                border = BorderStroke(1.dp, StatusWarning.copy(alpha = 0.35f)),
+                color = warningBg,
+                border = BorderStroke(1.dp, warningFg.copy(alpha = 0.35f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
@@ -754,7 +766,7 @@ fun ClientMobileStatusBanner(
                     Icon(
                         imageVector = Icons.Default.VpnKey,
                         contentDescription = null,
-                        tint = StatusWarning,
+                        tint = warningFg,
                         modifier = Modifier
                             .padding(top = 1.dp)
                             .size(18.dp)
@@ -768,9 +780,109 @@ fun ClientMobileStatusBanner(
                         },
                         fontSize = 12.sp,
                         lineHeight = 17.sp,
-                        color = StatusWarning
+                        color = warningFg
                     )
                 }
+            }
+        }
+    }
+}
+
+/**
+ * Clean expandable accordion header to declutter secondary/optional inputs inside form sections.
+ */
+@Composable
+fun OptionalFieldsAccordionToggle(
+    title: String,
+    subtitle: String? = null,
+    badgeText: String? = null,
+    isExpanded: Boolean,
+    onToggle: () -> Unit,
+    testTagName: String,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = if (isExpanded) {
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.32f)
+        } else {
+            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+        },
+        border = BorderStroke(
+            1.dp,
+            if (isExpanded) MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+            else MaterialTheme.colorScheme.outlineVariant
+        ),
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onToggle)
+            .testTag(testTagName)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(
+                    imageVector = if (isExpanded) Icons.Default.Tune else Icons.Default.AddCircleOutline,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = title,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (!subtitle.isNullOrBlank()) {
+                        Text(
+                            text = subtitle,
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (!badgeText.isNullOrBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = MaterialTheme.colorScheme.secondaryContainer
+                    ) {
+                        Text(
+                            text = badgeText,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                }
+                Icon(
+                    imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp)
+                )
             }
         }
     }

@@ -30,16 +30,20 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.example.data.model.*
 import com.example.ui.components.AnimatedElevatedCard
 import com.example.ui.components.GeofenceLocationPicker
 import com.example.ui.components.ProjectCardSkeleton
 import com.example.ui.components.SkeletonList
 import com.example.ui.components.StatusChip
+import com.example.ui.screens.profile.UniqueIdBadge
 import com.example.ui.theme.*
 import com.example.ui.viewmodel.ContractorViewModel
 import com.example.ui.viewmodel.UiState
 import com.example.util.BanglaFormatter
+import com.example.util.effectiveUniqueCode
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -75,7 +79,8 @@ fun ProjectsScreen(
     val filteredProjects = remember(uiState.projects, searchQuery, selectedFilterStatus) {
         uiState.projects.filter { project ->
             val matchesSearch = project.name.contains(searchQuery, ignoreCase = true) ||
-                    project.siteAddress.contains(searchQuery, ignoreCase = true)
+                    project.siteAddress.contains(searchQuery, ignoreCase = true) ||
+                    project.effectiveUniqueCode().contains(searchQuery, ignoreCase = true)
             val matchesStatus = selectedFilterStatus == null || project.status == selectedFilterStatus
             matchesSearch && matchesStatus
         }
@@ -244,6 +249,14 @@ fun ProjectsScreen(
                                 }
 
                                 Spacer(modifier = Modifier.height(6.dp))
+                                UniqueIdBadge(
+                                    code = project.effectiveUniqueCode(),
+                                    compact = true,
+                                    accentColor = MaterialTheme.colorScheme.primary,
+                                    useEnglish = useEnglish
+                                )
+
+                                Spacer(modifier = Modifier.height(6.dp))
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween
@@ -340,19 +353,27 @@ fun ProjectsScreen(
         }
     }
 
-    // Full-screen AddProjectScreen (Captures name, client info, and location picker placeholder)
+    // Full-screen AddProjectScreen (Captures name, client info, and location picker)
     if (isAddingProject) {
-        androidx.activity.compose.BackHandler {
-            showNewProjectDialog = false
-            onPopSubRoute()
-        }
-        AddProjectScreen(
-            viewModel = viewModel,
-            onNavigateBack = {
+        Dialog(
+            onDismissRequest = {
                 showNewProjectDialog = false
                 onPopSubRoute()
-            }
-        )
+            },
+            properties = DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false
+            )
+        ) {
+            AddProjectScreen(
+                viewModel = viewModel,
+                onNavigateBack = {
+                    showNewProjectDialog = false
+                    onPopSubRoute()
+                },
+                modifier = Modifier.fillMaxSize()
+            )
+        }
     }
 
     // Modal: Project Details (CT-P3, CT-P4, CT-P5)
@@ -655,6 +676,14 @@ fun ProjectDetailsDialog(
                     }
                 }
 
+                Spacer(modifier = Modifier.height(6.dp))
+                UniqueIdBadge(
+                    code = project.effectiveUniqueCode(),
+                    label = if (useEnglish) "Project ID" else "প্রজেক্ট আইডি",
+                    accentColor = MaterialTheme.colorScheme.primary,
+                    useEnglish = useEnglish
+                )
+
                 Spacer(modifier = Modifier.height(8.dp))
 
                 // Hero Status & Type
@@ -883,6 +912,16 @@ fun ProjectDetailsDialog(
                             fontSize = 15.sp,
                             color = MaterialTheme.colorScheme.onSurface
                         )
+                        client?.let { c ->
+                            Spacer(modifier = Modifier.height(4.dp))
+                            UniqueIdBadge(
+                                code = c.effectiveUniqueCode(),
+                                compact = true,
+                                accentColor = AppRole.CLIENT.adaptiveAccent(),
+                                useEnglish = useEnglish
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             text = client?.mobile ?: "",
                             fontSize = 13.sp,
@@ -1014,7 +1053,7 @@ fun ProjectDetailsDialog(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                     Text(
                                         text = sup.name,
                                         fontWeight = FontWeight.SemiBold,
@@ -1023,11 +1062,22 @@ fun ProjectDetailsDialog(
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
-                                    Text(
-                                        text = sup.mobile,
-                                        fontSize = 12.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        UniqueIdBadge(
+                                            code = sup.effectiveUniqueCode(),
+                                            compact = true,
+                                            accentColor = AppRole.SUPERVISOR.adaptiveAccent(),
+                                            useEnglish = useEnglish
+                                        )
+                                        Text(
+                                            text = sup.mobile,
+                                            fontSize = 12.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
                                 }
                                 TextButton(
                                     onClick = {

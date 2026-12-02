@@ -972,6 +972,203 @@ class ProjectKhataUnitTest {
         assertEquals(0, monthStats.halfDays)
         assertEquals(1, monthStats.absentDays)
     }
+
+    @Test
+    fun testFlexibleWorkerAndSupervisorWagesAndProfilePhoto() {
+        val masonDesig = com.example.data.model.DesignationEntity(
+            id = "desig_3",
+            nameBengali = "রাজমিস্ত্রি",
+            nameEnglish = "Mason",
+            dailyWage = 900.0,
+            hourlyOvertimeRate = 120.0,
+            halfDayRatio = 0.5
+        )
+        val supervisorDesig = com.example.data.model.DesignationEntity(
+            id = "desig_14",
+            nameBengali = "সাইট সুপারভাইজার",
+            nameEnglish = "Site Supervisor",
+            dailyWage = 1200.0,
+            hourlyOvertimeRate = 150.0,
+            halfDayRatio = 0.5
+        )
+
+        // Worker with custom daily wage & custom OT rate + uploaded profile photo path
+        val customWorker = com.example.data.model.WorkerEntity(
+            id = "w_custom_1",
+            name = "মোঃ রফিকুল",
+            mobile = "01711112222",
+            designationId = masonDesig.id,
+            isSupervisor = false,
+            profilePhotoUrl = "/data/user/0/com.example/files/worker_photos/w_custom_1.jpg",
+            customDailyWage = 1050.0,
+            customHourlyOvertimeRate = 160.0
+        )
+        assertEquals(1050.0, customWorker.effectiveDailyWage(masonDesig), 0.01)
+        assertEquals(160.0, customWorker.effectiveOvertimeRate(masonDesig), 0.01)
+
+        // Supervisor with custom daily wage (null OT falls back to designation OT)
+        val customSupervisor = com.example.data.model.WorkerEntity(
+            id = "sup_custom_1",
+            name = "সাইফুল ইসলাম",
+            mobile = "01811112222",
+            designationId = supervisorDesig.id,
+            isSupervisor = true,
+            customDailyWage = 1450.0,
+            customHourlyOvertimeRate = null
+        )
+        assertEquals(1450.0, customSupervisor.effectiveDailyWage(supervisorDesig), 0.01)
+        assertEquals(150.0, customSupervisor.effectiveOvertimeRate(supervisorDesig), 0.01)
+
+        // Fallback to designation default when custom wages are null
+        val defaultWorker = com.example.data.model.WorkerEntity(
+            id = "w_default_1",
+            name = "সুজন মিয়া",
+            mobile = "01911112222",
+            designationId = masonDesig.id
+        )
+        assertEquals(900.0, defaultWorker.effectiveDailyWage(masonDesig), 0.01)
+        assertEquals(120.0, defaultWorker.effectiveOvertimeRate(masonDesig), 0.01)
+
+        // MemberDetails mapping reflects custom wages, halfDayWage, and profilePhotoUrl
+        val memberDetails = com.example.data.repository.ProjectKhataRepository.buildMemberDetails(
+            worker = customWorker,
+            designations = listOf(masonDesig, supervisorDesig),
+            projects = emptyList(),
+            attendances = emptyList(),
+            payments = emptyList(),
+            allocations = emptyList()
+        )
+        assertEquals(1050.0, memberDetails.dailyWage, 0.01)
+        assertEquals(525.0, memberDetails.halfDayWage, 0.01)
+        assertEquals(160.0, memberDetails.overtimeRate, 0.01)
+        assertEquals("/data/user/0/com.example/files/worker_photos/w_custom_1.jpg", memberDetails.profilePhotoUrl)
+    }
+
+    @Test
+    fun testUniqueCodeGeneratorAndEntityResolution() {
+        val orgCode = com.example.util.UniqueCodeGenerator.generateCode("ORG")
+        assertTrue(orgCode.matches(Regex("^ORG-[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{6}$")))
+
+        val prjCode = com.example.util.UniqueCodeGenerator.generateCode("prj")
+        assertTrue(prjCode.matches(Regex("^PRJ-[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{6}$")))
+
+        // Deterministic fallback for legacy entities with empty uniqueCode
+        val org = com.example.data.model.OrganizationEntity(
+            id = "org_1",
+            name = "খান বিল্ডার্স",
+            contractorEmail = "khan@example.com"
+        )
+        assertEquals(
+            com.example.util.UniqueCodeGenerator.resolveCode("", "ORG", "org_1"),
+            com.example.util.UniqueCodeGenerator.resolveCode("", "ORG", "org_1")
+        )
+        assertTrue(org.copy(uniqueCode = "ORG-AB23CD").uniqueCode == "ORG-AB23CD")
+
+        val resolvedOrg = com.example.util.UniqueCodeGenerator.resolveCode(org.uniqueCode, "ORG", org.id)
+        val resolvedCtr = com.example.util.UniqueCodeGenerator.resolveCode(org.contractorUniqueCode, "CTR", org.contractorEmail)
+        assertTrue(resolvedOrg.startsWith("ORG-"))
+        assertTrue(resolvedCtr.startsWith("CTR-"))
+
+        val project = com.example.data.model.ProjectEntity(
+            id = "p_99",
+            name = "টেস্ট সাইট",
+            type = ProjectType.SQFT,
+            siteAddress = "ঢাকা",
+            latitude = 23.8,
+            longitude = 90.4,
+            clientId = "c_1",
+            uniqueCode = "PRJ-7K9M2P"
+        )
+        assertEquals(
+            "PRJ-7K9M2P",
+            com.example.util.UniqueCodeGenerator.resolveCode(project.uniqueCode, "PRJ", project.id)
+        )
+
+        val sup = com.example.data.model.WorkerEntity(
+            id = "sup_1",
+            name = "রহিম",
+            mobile = "01711000011",
+            designationId = "desig_14",
+            isSupervisor = true
+        )
+        val wrk = com.example.data.model.WorkerEntity(
+            id = "wrk_1",
+            name = "করিম",
+            mobile = "01711000022",
+            designationId = "desig_3",
+            isSupervisor = false
+        )
+        val supCode = com.example.util.UniqueCodeGenerator.resolveCode(sup.uniqueCode, if (sup.isSupervisor) "SUP" else "WRK", sup.id)
+        val wrkCode = com.example.util.UniqueCodeGenerator.resolveCode(wrk.uniqueCode, if (wrk.isSupervisor) "SUP" else "WRK", wrk.id)
+        assertTrue(supCode.startsWith("SUP-"))
+        assertTrue(wrkCode.startsWith("WRK-"))
+
+        val client = com.example.data.model.ClientEntity(
+            id = "cli_1",
+            name = "হাসান",
+            mobile = "01811000033",
+            profilePhotoUrl = "/data/user/0/com.example/files/worker_photos/c1.jpg"
+        )
+        val cliCode = com.example.util.UniqueCodeGenerator.resolveCode(client.uniqueCode, "CLT", client.id)
+        assertTrue(cliCode.startsWith("CLT-"))
+        assertEquals("/data/user/0/com.example/files/worker_photos/c1.jpg", client.profilePhotoUrl)
+    }
+
+    @Test
+    fun testClientPortalHasFiveTabsIncludingProfile() {
+        assertEquals(5, com.example.ui.components.ClientTab.entries.size)
+        assertEquals(com.example.ui.components.ClientTab.PROFILE, com.example.ui.components.ClientTab.entries.last())
+        assertEquals("5 Tabs", com.example.data.model.AppRole.CLIENT.tabCountEn)
+        assertEquals("৫ ট্যাব", com.example.data.model.AppRole.CLIENT.tabCountBn)
+    }
+
+    @Test
+    fun testSwapPrefixPreservingSuffixForPromotion() {
+        assertEquals(
+            "SUP-7K9M2P",
+            com.example.util.UniqueCodeGenerator.swapPrefixPreservingSuffix(
+                existingCode = "WRK-7K9M2P",
+                newPrefix = "SUP",
+                seedId = "w_1"
+            )
+        )
+        assertEquals(
+            "SUP-AB34CD",
+            com.example.util.UniqueCodeGenerator.swapPrefixPreservingSuffix(
+                existingCode = " wrk-ab34cd ",
+                newPrefix = "sup",
+                seedId = "w_2"
+            )
+        )
+        val fallback = com.example.util.UniqueCodeGenerator.swapPrefixPreservingSuffix(
+            existingCode = "",
+            newPrefix = "SUP",
+            seedId = "w_legacy"
+        )
+        assertTrue(fallback.startsWith("SUP-"))
+        assertEquals(10, fallback.length)
+    }
+
+    @Test
+    fun testBackdatedDaysCalculationAndEntryMetadata() {
+        assertEquals(0, BanglaFormatter.computeBackdatedDays("2026-12-01", "2026-12-01"))
+        assertEquals(0, BanglaFormatter.computeBackdatedDays("2026-12-05", "2026-12-01"))
+        assertEquals(1, BanglaFormatter.computeBackdatedDays("2026-11-30", "2026-12-01"))
+        assertEquals(5, BanglaFormatter.computeBackdatedDays("2026-11-26", "2026-12-01"))
+        assertEquals(0, BanglaFormatter.computeBackdatedDays("invalid-date", "2026-12-01"))
+
+        val entry = com.example.data.model.DailyEntryEntity(
+            id = "de_back_1",
+            projectId = "proj_1",
+            supervisorId = "sup_1",
+            entryDate = "2026-11-29",
+            status = com.example.data.model.DailyEntryStatus.SUBMITTED,
+            isBackdated = true,
+            backdatedDays = BanglaFormatter.computeBackdatedDays("2026-11-29", "2026-12-01"),
+            backdatedReason = "গত ২ দিন সাইটে নেটওয়ার্ক ছিল না"
+        )
+        assertTrue(entry.isBackdated)
+        assertEquals(2, entry.backdatedDays)
+        assertEquals("গত ২ দিন সাইটে নেটওয়ার্ক ছিল না", entry.backdatedReason)
+    }
 }
-
-

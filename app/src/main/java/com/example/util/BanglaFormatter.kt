@@ -11,6 +11,26 @@ object BanglaFormatter {
     fun todayIsoDate(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
 
     /**
+     * Computes how many calendar days earlier [entryIsoDate] is compared to [todayIsoDate].
+     * Returns 0 if the date is today, in the future, or invalid.
+     */
+    fun computeBackdatedDays(entryIsoDate: String, todayIsoDate: String = todayIsoDate()): Int {
+        return try {
+            val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
+                timeZone = TimeZone.getTimeZone("UTC")
+                isLenient = false
+            }
+            val entryDate = sdf.parse(entryIsoDate.trim()) ?: return 0
+            val todayDate = sdf.parse(todayIsoDate.trim()) ?: return 0
+            val diffMillis = todayDate.time - entryDate.time
+            val days = (diffMillis / (24L * 60L * 60L * 1000L)).toInt()
+            days.coerceAtLeast(0)
+        } catch (_: Exception) {
+            0
+        }
+    }
+
+    /**
      * Converts English numbers or numeric strings into Bengali numerals.
      */
     fun toBanglaDigits(number: Any?, useEnglish: Boolean = false): String {

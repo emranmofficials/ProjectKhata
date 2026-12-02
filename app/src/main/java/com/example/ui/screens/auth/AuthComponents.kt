@@ -1,7 +1,11 @@
 package com.example.ui.screens.auth
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -18,8 +22,11 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -27,15 +34,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
+import com.example.R
 import com.example.data.model.AppRole
-import com.example.ui.components.icon
 import com.example.ui.theme.NavyPrimary
 import com.example.ui.theme.StatusSuccess
 import com.example.ui.theme.StatusUrgent
 import com.example.ui.theme.StatusWarning
 import com.example.util.PasswordHasher
 
-private val HeroNavyDeep = Color(0xFF0A1D47)
+private val HeroNavyDeep = Color(0xFF071636)
 private val HeroNavyAccent = Color(0xFF1D4ED8)
 private val HeroGoldAccent = Color(0xFFF5B731)
 
@@ -50,15 +57,15 @@ internal fun AuthHeroBackdrop(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp))
+            .clip(RoundedCornerShape(bottomStart = 34.dp, bottomEnd = 34.dp))
             .background(
                 Brush.linearGradient(
                     colors = listOf(HeroNavyDeep, NavyPrimary, HeroNavyAccent)
                 )
             )
             .drawBehind {
-                val gridStep = 28.dp.toPx()
-                val lineColor = Color.White.copy(alpha = 0.055f)
+                val gridStep = 26.dp.toPx()
+                val lineColor = Color.White.copy(alpha = 0.05f)
                 var x = 0f
                 while (x <= size.width) {
                     drawLine(lineColor, Offset(x, 0f), Offset(x, size.height), strokeWidth = 1f)
@@ -69,22 +76,36 @@ internal fun AuthHeroBackdrop(
                     drawLine(lineColor, Offset(0f, y), Offset(size.width, y), strokeWidth = 1f)
                     y += gridStep
                 }
-                // Subtle warm architectural accent arc at top-right
+                // Subtle diagonal blueprint structural beam lines
+                drawLine(
+                    color = Color.White.copy(alpha = 0.06f),
+                    start = Offset(size.width * 0.62f, 0f),
+                    end = Offset(size.width, size.height * 0.55f),
+                    strokeWidth = 2f
+                )
+                drawLine(
+                    color = HeroGoldAccent.copy(alpha = 0.14f),
+                    start = Offset(size.width * 0.72f, 0f),
+                    end = Offset(size.width, size.height * 0.40f),
+                    strokeWidth = 1.5f
+                )
+                // Warm architectural gold ambient glow at top-right
                 drawCircle(
                     brush = Brush.radialGradient(
-                        colors = listOf(HeroGoldAccent.copy(alpha = 0.16f), Color.Transparent),
-                        center = Offset(size.width * 0.92f, size.height * 0.18f),
-                        radius = size.width * 0.45f
+                        colors = listOf(HeroGoldAccent.copy(alpha = 0.18f), Color.Transparent),
+                        center = Offset(size.width * 0.90f, size.height * 0.22f),
+                        radius = size.width * 0.50f
                     ),
-                    radius = size.width * 0.45f,
-                    center = Offset(size.width * 0.92f, size.height * 0.18f)
+                    radius = size.width * 0.50f,
+                    center = Offset(size.width * 0.90f, size.height * 0.22f)
                 )
             }
     )
 }
 
 /**
- * Compact, single-cluster brand header inside the hero area with 48dp language & theme toggles.
+ * Executive brand header inside the hero area with custom app logo, welcome headline,
+ * and 48dp language & theme toggles.
  */
 @Composable
 internal fun AuthHeaderContent(
@@ -101,62 +122,64 @@ internal fun AuthHeaderContent(
             .statusBarsPadding()
             .padding(horizontal = 20.dp)
             .padding(top = 12.dp, bottom = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
+        // Top Utility Bar: Brand Logo + Language / Theme Pills
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            // Brand Mark
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = Color.White.copy(alpha = 0.14f),
-                border = BorderStroke(1.dp, HeroGoldAccent.copy(alpha = 0.55f)),
-                modifier = Modifier.size(48.dp)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.weight(1f)
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Default.Architecture,
-                        contentDescription = null,
-                        tint = HeroGoldAccent,
-                        modifier = Modifier.size(26.dp)
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(13.dp))
+                        .background(Color.White.copy(alpha = 0.12f))
+                        .border(1.5.dp, HeroGoldAccent.copy(alpha = 0.65f), RoundedCornerShape(13.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.app_logo_icon_1793904556653),
+                        contentDescription = if (useEnglish) "Project Khata Logo" else "প্রজেক্ট খাতা লোগো",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(RoundedCornerShape(12.dp))
+                    )
+                }
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (useEnglish) "Project Khata" else "প্রজেক্ট খাতা",
+                        color = Color.White,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = if (useEnglish) "Construction Management Suite" else "স্মার্ট নির্মাণ ও হিসাব ব্যবস্থাপনা",
+                        color = Color(0xFFBFDBFE),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
 
-            // Title & concise 1-line subtitle
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = if (useEnglish) "Project Khata" else "প্রজেক্ট খাতা",
-                    color = Color.White,
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = if (isRegisterMode) {
-                        if (useEnglish) "Contractor & Organization Setup"
-                        else "ঠিকাদার ও প্রতিষ্ঠান সেটআপ"
-                    } else {
-                        if (useEnglish) "4-Role Construction Site Portal"
-                        else "৪টি রোল ভিত্তিক সাইট পোর্টাল"
-                    },
-                    color = Color(0xFFDBEAFE),
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+            Spacer(modifier = Modifier.width(8.dp))
 
-            // Utility Toggles (minimum 48dp touch targets)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Surface(
                     shape = RoundedCornerShape(12.dp),
                     color = Color.White.copy(alpha = 0.14f),
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f)),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
                     modifier = Modifier
                         .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                         .clip(RoundedCornerShape(12.dp))
@@ -165,7 +188,7 @@ internal fun AuthHeaderContent(
                 ) {
                     Box(
                         contentAlignment = Alignment.Center,
-                        modifier = Modifier.padding(horizontal = 10.dp)
+                        modifier = Modifier.padding(horizontal = 12.dp)
                     ) {
                         Text(
                             text = if (useEnglish) "বাংলা" else "EN",
@@ -178,7 +201,7 @@ internal fun AuthHeaderContent(
                 Surface(
                     shape = RoundedCornerShape(12.dp),
                     color = Color.White.copy(alpha = 0.14f),
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f)),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
                     modifier = Modifier
                         .size(48.dp)
                         .clip(RoundedCornerShape(12.dp))
@@ -196,6 +219,37 @@ internal fun AuthHeaderContent(
                 }
             }
         }
+
+        // Welcome Headline & Contextual Subtitle
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                text = if (isRegisterMode) {
+                    if (useEnglish) "Create Contractor Account" else "নতুন ঠিকাদার অ্যাকাউন্ট"
+                } else {
+                    if (useEnglish) "Welcome Back" else "আপনার অ্যাকাউন্টে প্রবেশ করুন"
+                },
+                color = Color.White,
+                fontSize = 23.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = (-0.2).sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = if (isRegisterMode) {
+                    if (useEnglish) "Set up your construction firm and start managing sites"
+                    else "প্রতিষ্ঠান সেটআপ করে ডিজিটাল সাইট খাতা পরিচালনা শুরু করুন"
+                } else {
+                    if (useEnglish) "Access Contractor, Supervisor, Worker & Client portals securely"
+                    else "ঠিকাদার, সুপারভাইজার, শ্রমিক ও ক্লায়েন্ট পোর্টালে নিরাপদে লগইন করুন"
+                },
+                color = Color(0xFFDBEAFE),
+                fontSize = 12.sp,
+                lineHeight = 17.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 
@@ -206,8 +260,9 @@ internal fun AuthModeToggle(
     onSelectMode: (Boolean) -> Unit
 ) {
     Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant,
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
@@ -246,13 +301,24 @@ private fun AuthTogglePill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val bgColor by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
+        animationSpec = tween(200),
+        label = "auth_pill_bg"
+    )
+    val contentColor by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+        animationSpec = tween(200),
+        label = "auth_pill_fg"
+    )
+
     Surface(
-        shape = RoundedCornerShape(11.dp),
-        color = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
+        shape = RoundedCornerShape(12.dp),
+        color = bgColor,
         shadowElevation = if (selected) 2.dp else 0.dp,
         modifier = modifier
             .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(11.dp))
+            .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
     ) {
         Row(
@@ -265,7 +331,7 @@ private fun AuthTogglePill(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = contentColor,
                 modifier = Modifier.size(18.dp)
             )
             Spacer(modifier = Modifier.width(6.dp))
@@ -273,10 +339,131 @@ private fun AuthTogglePill(
                 text = label,
                 fontSize = 13.sp,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                color = contentColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+        }
+    }
+}
+
+/**
+ * Tactile dual credential selector cards for Contractor (Email) vs Staff & Client (Mobile).
+ */
+@Composable
+internal fun LoginCredentialTypeSelector(
+    isContractorEmailLogin: Boolean,
+    useEnglish: Boolean,
+    onSelectContractorEmail: (Boolean) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = if (useEnglish) "Select Account Type" else "অ্যাকাউন্টের ধরণ নির্বাচন করুন",
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            CredentialTypeCard(
+                title = if (useEnglish) "Contractor" else "ঠিকাদার",
+                subtitle = if (useEnglish) "Email sign in" else "ইমেইল ও পাসওয়ার্ড",
+                icon = Icons.Default.Engineering,
+                accentColor = AppRole.CONTRACTOR.adaptiveAccent(),
+                selected = isContractorEmailLogin,
+                onClick = { onSelectContractorEmail(true) },
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("auth_login_type_contractor_email")
+            )
+            CredentialTypeCard(
+                title = if (useEnglish) "Team / Client" else "টিম ও ক্লায়েন্ট",
+                subtitle = if (useEnglish) "Mobile sign in" else "মোবাইল নম্বর দিয়ে",
+                icon = Icons.Default.Groups,
+                accentColor = AppRole.SUPERVISOR.adaptiveAccent(),
+                selected = !isContractorEmailLogin,
+                onClick = { onSelectContractorEmail(false) },
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("auth_login_type_other_mobile")
+            )
+        }
+    }
+}
+
+@Composable
+private fun CredentialTypeCard(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    accentColor: Color,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val containerColor = if (selected) {
+        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+    } else {
+        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+    }
+    val borderColor = if (selected) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.outlineVariant
+    }
+
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = containerColor,
+        border = BorderStroke(if (selected) 1.5.dp else 1.dp, borderColor),
+        modifier = modifier
+            .heightIn(min = 64.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(
+                        if (selected) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.surface
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = if (selected) Icons.Default.Check else icon,
+                    contentDescription = null,
+                    tint = if (selected) MaterialTheme.colorScheme.onPrimary else accentColor,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitle,
+                    fontSize = 10.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }
@@ -315,10 +502,11 @@ internal fun AuthSectionStepHeader(
 
 @Composable
 internal fun PasswordStrengthBar(score: Int, useEnglish: Boolean) {
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val barColor = when (score) {
-        0, 1 -> StatusUrgent
-        2 -> StatusWarning
-        else -> StatusSuccess
+        0, 1 -> if (isDark) Color(0xFFF87171) else StatusUrgent
+        2 -> if (isDark) Color(0xFFFBBF24) else StatusWarning
+        else -> if (isDark) Color(0xFF4ADE80) else StatusSuccess
     }
     val label = when (score) {
         0 -> if (useEnglish) "Too short (min 6 characters)" else "অত্যন্ত ছোট (কমপক্ষে ৬ অক্ষর)"
@@ -348,6 +536,39 @@ internal fun PasswordStrengthBar(score: Int, useEnglish: Boolean) {
             fontSize = 11.sp,
             fontWeight = FontWeight.Medium,
             color = barColor
+        )
+    }
+}
+
+@Composable
+internal fun AuthSecurityFooter(
+    useEnglish: Boolean,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = Icons.Default.VerifiedUser,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f),
+            modifier = Modifier.size(15.dp)
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(
+            text = if (useEnglish) {
+                "Role-protected access • Contractor, Supervisor, Worker & Client"
+            } else {
+                "নিরাপদ রোল-ভিত্তিক প্রবেশাধিকার • ঠিকাদার, সুপারভাইজার, শ্রমিক ও ক্লায়েন্ট"
+            },
+            fontSize = 11.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }

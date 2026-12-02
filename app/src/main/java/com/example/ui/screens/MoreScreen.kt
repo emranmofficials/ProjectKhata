@@ -1,7 +1,14 @@
 package com.example.ui.screens
 
+import android.graphics.Bitmap
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -23,6 +30,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -31,10 +41,20 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.*
 import com.example.ui.components.StatusChip
+import com.example.ui.screens.profile.ContractorUserProfileScreen
+import com.example.ui.screens.profile.SharedOrganizationProfileScreen
+import com.example.ui.screens.profile.UniqueIdBadge
 import com.example.ui.theme.*
 import com.example.ui.viewmodel.ContractorViewModel
 import com.example.ui.viewmodel.UiState
 import com.example.util.BanglaFormatter
+import com.example.util.VoucherPhotoStorage
+import com.example.util.WorkerProfileAvatar
+import com.example.util.effectiveContractorCode
+import com.example.util.effectiveUniqueCode
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun MoreScreen(
@@ -89,7 +109,25 @@ fun MoreScreen(
             viewModel = viewModel,
             onBack = handleBackFromSubPage
         )
-        "profile" -> OrgProfileScreen(
+        "contractor_profile" -> ContractorUserProfileScreen(
+            uiState = uiState,
+            viewModel = viewModel,
+            onBack = handleBackFromSubPage,
+            onOpenOrganizationProfile = {
+                localSubPage = "profile"
+                onPushSubRoute("profile")
+            }
+        )
+        "profile" -> SharedOrganizationProfileScreen(
+            uiState = uiState,
+            isContractorOwner = uiState.currentAccount?.role == AppRole.CONTRACTOR,
+            onBack = handleBackFromSubPage,
+            onEditOrganization = {
+                localSubPage = "edit_org"
+                onPushSubRoute("edit_org")
+            }
+        )
+        "edit_org" -> OrgProfileScreen(
             uiState = uiState,
             viewModel = viewModel,
             onBack = handleBackFromSubPage
@@ -142,55 +180,78 @@ fun MoreMainMenu(
         verticalArrangement = Arrangement.spacedBy(10.dp),
         contentPadding = PaddingValues(top = 16.dp, bottom = 100.dp)
     ) {
-        // Header Card with Contractor Info (PRD CT-M1, CT-M6)
+        // Header Card with Contractor Info & Unique IDs (PRD CT-M1, CT-M6)
         item {
+            val contractorCode = uiState.organization?.effectiveContractorCode() ?: "CTR-000000"
+            val orgCode = uiState.organization?.effectiveUniqueCode() ?: "ORG-000000"
             Card(
                 shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .clickable { onNavigateToSubPage("contractor_profile") }
+                    .testTag("more_contractor_profile_card")
             ) {
-                Row(
-                    modifier = Modifier.padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(54.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primary),
-                        contentAlignment = Alignment.Center
-                    ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        WorkerProfileAvatar(
+                            name = uiState.organization?.contractorName ?: "ঠ",
+                            photoPathOrUri = uiState.organization?.contractorPhotoUrl,
+                            size = 54.dp,
+                            backgroundColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                            fallbackTextSize = 20.sp
+                        )
+
+                        Spacer(modifier = Modifier.width(14.dp))
+
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = uiState.organization?.contractorName ?: "ঠিকাদার",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 17.sp,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = uiState.organization?.name ?: "প্রতিষ্ঠান",
+                                fontSize = 13.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = uiState.organization?.contractorMobile ?: "",
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+
                         Icon(
-                            imageVector = Icons.Default.Person,
+                            imageVector = Icons.Default.ChevronRight,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.size(28.dp)
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
 
-                    Spacer(modifier = Modifier.width(14.dp))
-
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = uiState.organization?.contractorName ?: "ঠিকাদার",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 17.sp,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        UniqueIdBadge(
+                            code = contractorCode,
+                            compact = true,
+                            accentColor = MaterialTheme.colorScheme.primary,
+                            useEnglish = useEnglish
                         )
-                        Text(
-                            text = uiState.organization?.name ?: "প্রতিষ্ঠান",
-                            fontSize = 13.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = uiState.organization?.contractorMobile ?: "",
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        UniqueIdBadge(
+                            code = orgCode,
+                            compact = true,
+                            accentColor = MaterialTheme.colorScheme.secondary,
+                            useEnglish = useEnglish
                         )
                     }
                 }
@@ -259,9 +320,18 @@ fun MoreMainMenu(
 
         item {
             MenuTile(
+                icon = Icons.Default.Person,
+                title = if (useEnglish) "My Profile & Details" else "আমার প্রোফাইল ও বিস্তারিত",
+                subtitle = if (useEnglish) "Contractor ID, photo, email, security & password" else "ইউজার আইডি, ছবি, ইমেইল ও পাসওয়ার্ড পরিবর্তন",
+                onClick = { onNavigateToSubPage("contractor_profile") }
+            )
+        }
+
+        item {
+            MenuTile(
                 icon = Icons.Default.Business,
-                title = if (useEnglish) "Organization Profile" else "প্রতিষ্ঠানের প্রোফাইল",
-                subtitle = if (useEnglish) "Name, address, contact, default geofence" else "নাম, ঠিকানা, ফোন ও ডিফল্ট জিওফেন্স",
+                title = if (useEnglish) "Organization Profile" else "প্রতিষ্ঠানের প্রোফাইল ও বিবরণ",
+                subtitle = if (useEnglish) "Firm ID, logo, address, phone & geofence" else "প্রতিষ্ঠানের আইডি, লোগো, ঠিকানা ও জিওফেন্স",
                 onClick = { onNavigateToSubPage("profile") }
             )
         }
@@ -1151,6 +1221,8 @@ fun OrgProfileScreen(
     viewModel: ContractorViewModel,
     onBack: () -> Unit
 ) {
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
     val org = uiState.organization
     val useEnglish = uiState.isEnglishLanguage
     val useEnglishNums = uiState.isEnglishNumerals
@@ -1159,8 +1231,44 @@ fun OrgProfileScreen(
     var orgAddress by remember(org) { mutableStateOf(org?.address ?: "") }
     var orgPhone by remember(org) { mutableStateOf(org?.phone ?: "") }
     var contractorName by remember(org) { mutableStateOf(org?.contractorName ?: "") }
+    var orgLogoPath by remember(org) { mutableStateOf(org?.logoPhotoUrl) }
+    var contractorPhotoPath by remember(org) { mutableStateOf(org?.contractorPhotoUrl) }
     var geofenceMeters by remember(org) { mutableFloatStateOf((org?.defaultGeofenceMeters ?: 150).toFloat().coerceIn(50f, 500f)) }
     var showWorkerCountToClient by remember(org) { mutableStateOf(org?.showWorkerCountToClient ?: false) }
+
+    val orgLogoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            coroutineScope.launch {
+                val saved = withContext(Dispatchers.IO) {
+                    VoucherPhotoStorage.persistOrganizationLogo(context, uri)
+                }
+                if (saved.isNotBlank()) orgLogoPath = saved
+            }
+        }
+    }
+    val contractorPhotoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            coroutineScope.launch {
+                val saved = withContext(Dispatchers.IO) {
+                    VoucherPhotoStorage.persistContractorPhoto(context, uri)
+                }
+                if (saved.isNotBlank()) contractorPhotoPath = saved
+            }
+        }
+    }
+
+    BackHandler(onBack = onBack)
+
+    var orgLogoBitmap by remember(orgLogoPath) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(orgLogoPath) {
+        orgLogoBitmap = if (orgLogoPath.isNullOrBlank()) null else {
+            withContext(Dispatchers.IO) { VoucherPhotoStorage.loadProfileBitmap(context, orgLogoPath) }
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -1176,11 +1284,32 @@ fun OrgProfileScreen(
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "ফিরে যান", tint = MaterialTheme.colorScheme.onBackground)
             }
             Text(
-                text = if (useEnglish) "Organization Profile" else "প্রতিষ্ঠানের প্রোফাইল",
+                text = if (useEnglish) "Edit Organization Profile" else "প্রতিষ্ঠানের তথ্য সম্পাদনা",
                 fontWeight = FontWeight.Bold,
                 fontSize = 18.sp,
                 color = MaterialTheme.colorScheme.onBackground
             )
+        }
+
+        if (org != null) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                UniqueIdBadge(
+                    code = org.effectiveUniqueCode(),
+                    label = if (useEnglish) "Org ID" else "প্রতিষ্ঠান",
+                    useEnglish = useEnglish,
+                    modifier = Modifier.weight(1f)
+                )
+                UniqueIdBadge(
+                    code = org.effectiveContractorCode(),
+                    label = if (useEnglish) "User ID" else "ঠিকাদার",
+                    useEnglish = useEnglish,
+                    modifier = Modifier.weight(1f)
+                )
+            }
         }
 
         Spacer(modifier = Modifier.height(14.dp))
@@ -1192,6 +1321,110 @@ fun OrgProfileScreen(
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 72.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable {
+                                contractorPhotoPicker.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            WorkerProfileAvatar(
+                                name = contractorName.ifBlank { "ঠ" },
+                                photoPathOrUri = contractorPhotoPath,
+                                size = 44.dp,
+                                backgroundColor = MaterialTheme.colorScheme.primaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                fallbackTextSize = 16.sp
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (useEnglish) "Your Photo" else "ঠিকাদারের ছবি",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = if (useEnglish) "Tap to change" else "পরিবর্তন করুন",
+                                    fontSize = 10.sp,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 72.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable {
+                                orgLogoPicker.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(MaterialTheme.colorScheme.primaryContainer)
+                                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                val loaded = orgLogoBitmap
+                                if (loaded != null) {
+                                    Image(
+                                        bitmap = loaded.asImageBitmap(),
+                                        contentDescription = if (useEnglish) "Firm Logo" else "প্রতিষ্ঠানের লোগো",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Default.Business,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
+                                }
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (useEnglish) "Firm Logo" else "প্রতিষ্ঠানের লোগো",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = if (useEnglish) "Tap to change" else "পরিবর্তন করুন",
+                                    fontSize = 10.sp,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
+                }
                 OutlinedTextField(
                     value = orgName,
                     onValueChange = { orgName = it },
@@ -1302,7 +1535,10 @@ fun OrgProfileScreen(
                             phone = orgPhone,
                             contractorName = contractorName,
                             defaultGeofenceMeters = geofenceMeters.toInt(),
-                            showWorkerCountToClient = showWorkerCountToClient
+                            showWorkerCountToClient = showWorkerCountToClient,
+                            logoPhotoUrl = orgLogoPath,
+                            contractorPhotoUrl = contractorPhotoPath,
+                            updatePhotos = true
                         )
                     },
                     enabled = orgName.trim().length >= 2 && orgAddress.trim().length >= 3,

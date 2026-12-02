@@ -8,6 +8,7 @@ import com.example.data.local.AuthSessionStore
 import com.example.data.model.*
 import com.example.data.repository.AuthResult
 import com.example.data.repository.ProjectKhataRepository
+import com.example.util.effectiveUniqueCode
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 
@@ -334,7 +335,9 @@ class ContractorViewModel(application: Application) : AndroidViewModel(applicati
         organizationName: String,
         organizationAddress: String,
         organizationPhone: String = "",
-        email: String = ""
+        email: String = "",
+        organizationLogoUrl: String? = null,
+        contractorPhotoUrl: String? = null
     ) {
         viewModelScope.launch {
             _uiState.update { it.copy(isAuthLoading = true, authError = null) }
@@ -347,7 +350,9 @@ class ContractorViewModel(application: Application) : AndroidViewModel(applicati
                     organizationName = organizationName,
                     organizationAddress = organizationAddress,
                     organizationPhone = organizationPhone,
-                    email = email
+                    email = email,
+                    organizationLogoUrl = organizationLogoUrl,
+                    contractorPhotoUrl = contractorPhotoUrl
                 )
             ) {
                 is AuthResult.Success -> {
@@ -529,21 +534,44 @@ class ContractorViewModel(application: Application) : AndroidViewModel(applicati
         contractorName: String,
         defaultGeofenceMeters: Int,
         showWorkerCountToClient: Boolean,
+        logoPhotoUrl: String? = null,
+        contractorPhotoUrl: String? = null,
+        updatePhotos: Boolean = false,
         onSuccess: () -> Unit = {}
     ) {
         viewModelScope.launch {
             try {
                 val current = _uiState.value.organization ?: OrganizationEntity(id = "org_1")
                 val updated = current.copy(
+                    uniqueCode = com.example.util.UniqueCodeGenerator.resolveCode(current.uniqueCode, "ORG", current.id),
+                    contractorUniqueCode = com.example.util.UniqueCodeGenerator.resolveCode(
+                        current.contractorUniqueCode,
+                        "CTR",
+                        current.contractorEmail.ifBlank { current.contractorMobile.ifBlank { current.id } }
+                    ),
                     name = name.trim(),
                     address = address.trim(),
                     phone = phone.trim(),
                     contractorName = contractorName.trim().ifBlank { current.contractorName },
+                    logoPhotoUrl = if (updatePhotos) logoPhotoUrl?.takeIf { it.isNotBlank() } else current.logoPhotoUrl,
+                    contractorPhotoUrl = if (updatePhotos) contractorPhotoUrl?.takeIf { it.isNotBlank() } else current.contractorPhotoUrl,
                     defaultGeofenceMeters = defaultGeofenceMeters.coerceIn(50, 500),
                     showWorkerCountToClient = showWorkerCountToClient,
                     isSetupComplete = true
                 )
                 repository.updateOrganization(updated)
+                _uiState.update { state ->
+                    val acct = state.currentAccount
+                    if (acct != null && acct.role == AppRole.CONTRACTOR) {
+                        state.copy(
+                            currentAccount = acct.copy(
+                                fullName = updated.contractorName.ifBlank { acct.fullName },
+                                organizationName = updated.name.ifBlank { acct.organizationName },
+                                uniqueCode = updated.contractorUniqueCode
+                            )
+                        )
+                    } else state
+                }
                 val useEnglish = _uiState.value.isEnglishLanguage
                 showSnackbar(
                     if (useEnglish) "Organization profile updated successfully."
@@ -552,6 +580,59 @@ class ContractorViewModel(application: Application) : AndroidViewModel(applicati
                 onSuccess()
             } catch (e: Exception) {
                 showSnackbar("ত্রুটি: ${e.localizedMessage}")
+            }
+        }
+    }
+
+    fun updateClientProfile(
+        clientId: String,
+        name: String,
+        email: String,
+        address: String,
+        profilePhotoUrl: String? = null,
+        updatePhoto: Boolean = false,
+        onSuccess: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            try {
+                val ok = repository.updateClientProfile(
+                    clientId = clientId,
+                    name = name,
+                    email = email,
+                    address = address,
+                    profilePhotoUrl = profilePhotoUrl,
+                    updatePhoto = updatePhoto
+                )
+                if (ok) {
+                    val useEnglish = _uiState.value.isEnglishLanguage
+                    showSnackbar(
+                        if (useEnglish) "Client profile updated successfully."
+                        else "ক্লায়েন্ট প্রোফাইল সফলভাবে আপডেট হয়েছে।"
+                    )
+                    onSuccess()
+                }
+            } catch (e: Exception) {
+                showSnackbar("ত্রুটি: ${e.localizedMessage}")
+            }
+        }
+    }
+
+    fun changeAccountPassword(newPassword: String, onSuccess: () -> Unit = {}) {
+        val current = _uiState.value.currentAccount ?: return
+        viewModelScope.launch {
+            val useEnglish = _uiState.value.isEnglishLanguage
+            when (val result = repository.changePassword(current.id, newPassword)) {
+                is AuthResult.Success -> {
+                    _uiState.update { it.copy(currentAccount = result.account) }
+                    showSnackbar(
+                        if (useEnglish) "Password updated successfully."
+                        else "পাসওয়ার্ড সফলভাবে পরিবর্তন হয়েছে।"
+                    )
+                    onSuccess()
+                }
+                is AuthResult.Error -> {
+                    showSnackbar(if (useEnglish) result.messageEn else result.messageBn)
+                }
             }
         }
     }
@@ -577,6 +658,9 @@ class ContractorViewModel(application: Application) : AndroidViewModel(applicati
         designationId: String,
         isSupervisor: Boolean,
         assignedProjects: List<String>,
+        profilePhotoUrl: String? = null,
+        customDailyWage: Double? = null,
+        customHourlyOvertimeRate: Double? = null,
         fatherName: String = "",
         nidNumber: String = "",
         bloodGroup: String = "",
@@ -600,6 +684,9 @@ class ContractorViewModel(application: Application) : AndroidViewModel(applicati
                     designationId = designationId,
                     isSupervisor = isSupervisor,
                     assignedProjectIds = assignedProjects,
+                    profilePhotoUrl = profilePhotoUrl,
+                    customDailyWage = customDailyWage,
+                    customHourlyOvertimeRate = customHourlyOvertimeRate,
                     fatherName = fatherName,
                     nidNumber = nidNumber,
                     bloodGroup = bloodGroup,
@@ -638,6 +725,11 @@ class ContractorViewModel(application: Application) : AndroidViewModel(applicati
         name: String,
         designationId: String,
         mobile: String? = null,
+        profilePhotoUrl: String? = null,
+        updatePhoto: Boolean = false,
+        customDailyWage: Double? = null,
+        customHourlyOvertimeRate: Double? = null,
+        updateCustomWages: Boolean = false,
         fatherName: String? = null,
         nidNumber: String? = null,
         bloodGroup: String? = null,
@@ -658,6 +750,11 @@ class ContractorViewModel(application: Application) : AndroidViewModel(applicati
                 newName = name,
                 newDesignationId = designationId,
                 newMobile = mobile,
+                profilePhotoUrl = profilePhotoUrl,
+                updatePhoto = updatePhoto,
+                customDailyWage = customDailyWage,
+                customHourlyOvertimeRate = customHourlyOvertimeRate,
+                updateCustomWages = updateCustomWages,
                 fatherName = fatherName,
                 nidNumber = nidNumber,
                 bloodGroup = bloodGroup,
@@ -682,6 +779,30 @@ class ContractorViewModel(application: Application) : AndroidViewModel(applicati
         viewModelScope.launch {
             repository.resetWorkerPassword(workerId)
             showSnackbar(com.example.util.ContractorStrings.PASSWORD_RESET_SUCCESS)
+        }
+    }
+
+    fun promoteWorkerToSupervisor(
+        workerId: String,
+        newDesignationId: String? = null,
+        assignedProjectIds: List<String> = emptyList(),
+        onSuccess: (WorkerEntity) -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            val promoted = repository.promoteWorkerToSupervisor(
+                workerId = workerId,
+                newDesignationId = newDesignationId,
+                assignedProjectIds = assignedProjectIds
+            )
+            if (promoted != null) {
+                val useEnglish = _uiState.value.isEnglishLanguage
+                val code = promoted.effectiveUniqueCode()
+                showSnackbar(
+                    if (useEnglish) "${promoted.name} promoted to Supervisor ($code)."
+                    else "${promoted.name} সুপারভাইজার পদে পদোন্নতি পেয়েছেন ($code)।"
+                )
+                onSuccess(promoted)
+            }
         }
     }
 
@@ -953,8 +1074,8 @@ class ContractorViewModel(application: Application) : AndroidViewModel(applicati
 
                 val attendances = attendanceRows.map { (worker, status, overtimeHours) ->
                     val desig = designationsById[worker.designationId]
-                    val dailyWage = desig?.dailyWage ?: 800.0
-                    val otRate = desig?.hourlyOvertimeRate ?: 120.0
+                    val dailyWage = worker.effectiveDailyWage(desig)
+                    val otRate = worker.effectiveOvertimeRate(desig)
                     val halfDayRatio = desig?.halfDayRatio ?: 0.5
 
                     val baseWage = when (status) {
@@ -1017,6 +1138,7 @@ class ContractorViewModel(application: Application) : AndroidViewModel(applicati
         note: String,
         isWithinGeofence: Boolean,
         workerMarks: List<Triple<String, AttendanceStatus, Double>>,
+        backdatedReason: String = "",
         onSuccess: () -> Unit
     ) {
         viewModelScope.launch {
@@ -1027,6 +1149,10 @@ class ContractorViewModel(application: Application) : AndroidViewModel(applicati
                 val designationsById = state.designations.associateBy { it.id }
                 val workersById = state.workers.associateBy { it.id }
 
+                val backdatedDays = com.example.util.BanglaFormatter.computeBackdatedDays(entryDate)
+                val isBackdated = backdatedDays > 0
+                val trimmedReason = backdatedReason.trim()
+
                 val entryId = "de_" + java.util.UUID.randomUUID().toString().take(8)
                 val entry = DailyEntryEntity(
                     id = entryId,
@@ -1034,17 +1160,20 @@ class ContractorViewModel(application: Application) : AndroidViewModel(applicati
                     supervisorId = supervisorId,
                     entryDate = entryDate,
                     status = DailyEntryStatus.SUBMITTED,
-                    note = note.trim()
+                    note = note.trim(),
+                    isBackdated = isBackdated,
+                    backdatedDays = backdatedDays,
+                    backdatedReason = if (isBackdated) trimmedReason else ""
                 )
 
                 val distanceMeters = if (isWithinGeofence) 35.0 else (project?.geofenceRadiusMeters ?: 150) + 120.0
-                val approvalStatus = if (isWithinGeofence) ApprovalStatus.APPROVED else ApprovalStatus.PENDING
+                val approvalStatus = if (isWithinGeofence && !isBackdated) ApprovalStatus.APPROVED else ApprovalStatus.PENDING
 
                 val attendanceEntities = workerMarks.map { (workerId, status, overtimeHours) ->
                     val worker = workersById[workerId]
                     val desig = designationsById[worker?.designationId]
-                    val dailyWage = desig?.dailyWage ?: 800.0
-                    val otRate = desig?.hourlyOvertimeRate ?: 120.0
+                    val dailyWage = worker?.effectiveDailyWage(desig) ?: desig?.dailyWage ?: 800.0
+                    val otRate = worker?.effectiveOvertimeRate(desig) ?: desig?.hourlyOvertimeRate ?: 120.0
                     val halfDayRatio = desig?.halfDayRatio ?: 0.5
 
                     val baseWage = when (status) {
@@ -1072,8 +1201,13 @@ class ContractorViewModel(application: Application) : AndroidViewModel(applicati
                         longitude = project?.longitude ?: 90.4125,
                         distanceFromSiteMeters = distanceMeters,
                         isWithinGeofence = isWithinGeofence,
-                        isBackdated = false,
+                        isBackdated = isBackdated,
                         approvalStatus = approvalStatus,
+                        approvalNote = when {
+                            isBackdated && trimmedReason.isNotBlank() -> trimmedReason
+                            !isWithinGeofence -> "সাইটের সীমার বাইরে জমা"
+                            else -> ""
+                        },
                         earnedWage = earnedWage,
                         allocatedPaidAmount = existingAtt?.allocatedPaidAmount ?: 0.0
                     )
@@ -1084,9 +1218,26 @@ class ContractorViewModel(application: Application) : AndroidViewModel(applicati
                     attendances = attendanceEntities,
                     actorName = supervisor?.name ?: "সুপারভাইজার"
                 )
+                val useEnglish = state.isEnglishLanguage
+                val useEnglishNums = state.isEnglishNumerals
                 showSnackbar(
-                    if (isWithinGeofence) "আজকের হাজিরা সফলভাবে সংরক্ষণ ও জমা হয়েছে!"
-                    else "হাজিরা জমা হয়েছে (সাইটের বাইরে হওয়ায় ঠিকাদারের অনুমোদনের অপেক্ষায়)।"
+                    when {
+                        isBackdated -> if (useEnglish) {
+                            "Backdated attendance ($backdatedDays days earlier) sent for contractor approval."
+                        } else {
+                            "ব্যাকডেটেড হাজিরা (${com.example.util.BanglaFormatter.toBanglaDigits(backdatedDays, useEnglishNums)} দিন পূর্বের) ঠিকাদারের অনুমোদনের জন্য পাঠানো হয়েছে।"
+                        }
+                        isWithinGeofence -> if (useEnglish) {
+                            "Today's attendance recorded and submitted."
+                        } else {
+                            "আজকের হাজিরা সফলভাবে সংরক্ষণ ও জমা হয়েছে!"
+                        }
+                        else -> if (useEnglish) {
+                            "Attendance submitted (outside site geofence; pending contractor approval)."
+                        } else {
+                            "হাজিরা জমা হয়েছে (সাইটের বাইরে হওয়ায় ঠিকাদারের অনুমোদনের অপেক্ষায়)।"
+                        }
+                    }
                 )
                 onSuccess()
             } catch (e: Exception) {
