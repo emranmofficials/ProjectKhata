@@ -159,6 +159,48 @@ class WorkerPromotionUnitTest {
         override suspend fun updateAuthAccount(account: AuthAccountEntity) {
             insertAuthAccount(account)
         }
+
+        // Offline-First Sync Helpers
+        override suspend fun getOrganizationSync(): OrganizationEntity? = null
+        override suspend fun getAllProjectsSync(): List<ProjectEntity> = emptyList()
+        override suspend fun getAllClientsSync(): List<ClientEntity> = emptyList()
+        override suspend fun getAllDesignationsSync(): List<DesignationEntity> = designations.value
+        override suspend fun getAllWorkersSync(): List<WorkerEntity> = workers.value
+        override suspend fun getAllDailyEntriesSync(): List<DailyEntryEntity> = dailyEntries.value
+        override suspend fun getAllAttendancesSync(): List<AttendanceEntity> = attendances.value
+        override suspend fun getAllPaymentsSync(): List<PaymentEntity> = emptyList()
+        override suspend fun getAllPaymentAllocationsSync(): List<PaymentAllocationEntity> = emptyList()
+        override suspend fun getAllMaterialsSync(): List<MaterialEntity> = emptyList()
+        override suspend fun getAllSiteExpensesSync(): List<SiteExpenseEntity> = emptyList()
+        override suspend fun getAllClientPaymentsSync(): List<ClientPaymentEntity> = emptyList()
+        override suspend fun getAllAuditLogsSync(): List<AuditLogEntity> = auditLogs.value
+        override suspend fun getAllBillLedgersSync(): List<BillLedgerEntity> = emptyList()
+        override suspend fun getAllAuthAccountsSync(): List<AuthAccountEntity> = authAccounts.value
+        override suspend fun insertProjects(projects: List<ProjectEntity>) {}
+        override suspend fun insertClients(clients: List<ClientEntity>) {}
+        override suspend fun insertDesignations(designations: List<DesignationEntity>) {
+            designations.forEach { insertDesignation(it) }
+        }
+        override suspend fun insertWorkers(workers: List<WorkerEntity>) {
+            workers.forEach { insertWorker(it) }
+        }
+        override suspend fun insertDailyEntries(entries: List<DailyEntryEntity>) {
+            entries.forEach { insertDailyEntry(it) }
+        }
+        override suspend fun insertPayments(payments: List<PaymentEntity>) {}
+        override suspend fun insertMaterials(materials: List<MaterialEntity>) {}
+        override suspend fun insertSiteExpenses(expenses: List<SiteExpenseEntity>) {}
+        override suspend fun insertClientPayments(payments: List<ClientPaymentEntity>) {}
+        override suspend fun insertAuditLogs(logs: List<AuditLogEntity>) {
+            logs.forEach { insertAuditLog(it) }
+        }
+        override suspend fun insertBillLedgers(ledgers: List<BillLedgerEntity>) {}
+        override suspend fun insertAuthAccounts(accounts: List<AuthAccountEntity>) {
+            accounts.forEach { insertAuthAccount(it) }
+        }
+        override suspend fun deleteAuthAccountById(id: String) {
+            authAccounts.value = authAccounts.value.filterNot { it.id == id }
+        }
     }
 
     @Test
