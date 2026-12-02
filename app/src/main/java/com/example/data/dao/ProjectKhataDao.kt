@@ -249,4 +249,89 @@ interface ProjectKhataDao {
 
     @Update
     suspend fun updateAuthAccount(account: AuthAccountEntity)
+
+    // --- Offline-First Sync Helpers ---
+    @Query("SELECT * FROM organizations LIMIT 1")
+    suspend fun getOrganizationSync(): OrganizationEntity?
+
+    @Query("SELECT * FROM projects")
+    suspend fun getAllProjectsSync(): List<ProjectEntity>
+
+    @Query("SELECT * FROM clients")
+    suspend fun getAllClientsSync(): List<ClientEntity>
+
+    @Query("SELECT * FROM designations")
+    suspend fun getAllDesignationsSync(): List<DesignationEntity>
+
+    @Query("SELECT * FROM workers")
+    suspend fun getAllWorkersSync(): List<WorkerEntity>
+
+    @Query("SELECT * FROM daily_entries")
+    suspend fun getAllDailyEntriesSync(): List<DailyEntryEntity>
+
+    @Query("SELECT * FROM attendances")
+    suspend fun getAllAttendancesSync(): List<AttendanceEntity>
+
+    @Query("SELECT * FROM payments")
+    suspend fun getAllPaymentsSync(): List<PaymentEntity>
+
+    @Query("SELECT * FROM payment_allocations")
+    suspend fun getAllPaymentAllocationsSync(): List<PaymentAllocationEntity>
+
+    @Query("SELECT * FROM materials")
+    suspend fun getAllMaterialsSync(): List<MaterialEntity>
+
+    @Query("SELECT * FROM site_expenses")
+    suspend fun getAllSiteExpensesSync(): List<SiteExpenseEntity>
+
+    @Query("SELECT * FROM client_payments")
+    suspend fun getAllClientPaymentsSync(): List<ClientPaymentEntity>
+
+    @Query("SELECT * FROM audit_logs")
+    suspend fun getAllAuditLogsSync(): List<AuditLogEntity>
+
+    @Query("SELECT * FROM bill_ledgers")
+    suspend fun getAllBillLedgersSync(): List<BillLedgerEntity>
+
+    @Query("SELECT * FROM auth_accounts")
+    suspend fun getAllAuthAccountsSync(): List<AuthAccountEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertProjects(projects: List<ProjectEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertClients(clients: List<ClientEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertDesignations(designations: List<DesignationEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertWorkers(workers: List<WorkerEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertDailyEntries(entries: List<DailyEntryEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertPayments(payments: List<PaymentEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertMaterials(materials: List<MaterialEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertSiteExpenses(expenses: List<SiteExpenseEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertClientPayments(payments: List<ClientPaymentEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAuditLogs(logs: List<AuditLogEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertBillLedgers(ledgers: List<BillLedgerEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAuthAccounts(accounts: List<AuthAccountEntity>)
+
+    @Query("DELETE FROM auth_accounts WHERE id = :id")
+    suspend fun deleteAuthAccountById(id: String)
 }

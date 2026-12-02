@@ -19,3 +19,14 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+# Supabase DTOs & Moshi generated JsonAdapters
+-keep class com.example.data.remote.supabase.** { *; }
+-keepclassmembers class * {
+    @com.squareup.moshi.Json <fields>;
+}
+-keepclassmembers @com.squareup.moshi.JsonClass class * {
+    <init>(...);
+}
+-dontwarn okhttp3.**
+-dontwarn okio.**

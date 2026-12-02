@@ -6,6 +6,11 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.database.AppDatabase
 import com.example.data.local.AuthSessionStore
 import com.example.data.model.*
+import com.example.data.remote.supabase.SupabaseClient
+import com.example.data.remote.supabase.SupabaseConfigStore
+import com.example.data.remote.supabase.SupabaseConnectionResult
+import com.example.data.remote.supabase.SupabaseSyncManager
+import com.example.data.remote.supabase.SupabaseSyncResult
 import com.example.data.repository.AuthResult
 import com.example.data.repository.ProjectKhataRepository
 import kotlinx.coroutines.flow.*
@@ -45,13 +50,26 @@ data class UiState(
     val isAuthLoading: Boolean = false,
     val currentAccount: AuthAccountEntity? = null,
     val hasRegisteredAccounts: Boolean = false,
-    val authError: String? = null
+    val authError: String? = null,
+    val supabaseConfigured: Boolean = false,
+    val supabaseUrl: String = "",
+    val supabaseAnonKeyMasked: String = "",
+    val supabaseHasSession: Boolean = false,
+    val supabaseConnected: Boolean? = null,
+    val supabaseStatusMessage: String? = null,
+    val isSupabaseTesting: Boolean = false,
+    val isSupabaseSyncing: Boolean = false,
+    val lastSyncedAt: Long? = null,
+    val hasPendingCloudSync: Boolean = false
 )
 
 class ContractorViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repository: ProjectKhataRepository
     private val sessionStore: AuthSessionStore
+    private val supabaseConfigStore: SupabaseConfigStore
+    private val supabaseClient: SupabaseClient
+    private val supabaseSyncManager: SupabaseSyncManager
     private val _uiState = MutableStateFlow(UiState())
     val uiState: StateFlow<UiState> = _uiState.asStateFlow()
 
@@ -65,16 +83,42 @@ class ContractorViewModel(application: Application) : AndroidViewModel(applicati
 
     init {
         val db = AppDatabase.getDatabase(application, viewModelScope)
-        repository = ProjectKhataRepository(db.projectKhataDao())
+        supabaseConfigStore = SupabaseConfigStore(application)
+        supabaseClient = SupabaseClient(supabaseConfigStore)
+        supabaseSyncManager = SupabaseSyncManager(
+            dao = db.projectKhataDao(),
+            client = supabaseClient,
+            configStore = supabaseConfigStore,
+            backgroundScope = viewModelScope
+        )
+        repository = ProjectKhataRepository(
+            dao = db.projectKhataDao(),
+            supabaseAuth = supabaseClient,
+            cloudSync = supabaseSyncManager
+        )
         sessionStore = AuthSessionStore(application)
 
-        // Restore persisted display preferences (PRD CT-M10)
+        // Restore persisted display preferences (PRD CT-M10) & Supabase config snapshot
         _uiState.update {
             it.copy(
                 isEnglishLanguage = sessionStore.isEnglishLanguage(),
                 isEnglishNumerals = sessionStore.isEnglishNumerals(),
                 isDarkMode = sessionStore.isDarkMode()
             )
+        }
+        refreshSupabaseStatus()
+
+        viewModelScope.launch {
+            supabaseSyncManager.syncStatus.collect { sync ->
+                _uiState.update { state ->
+                    state.copy(
+                        isSupabaseSyncing = sync.isSyncing,
+                        lastSyncedAt = sync.lastSyncedAt,
+                        hasPendingCloudSync = sync.hasPendingChanges,
+                        supabaseStatusMessage = sync.lastError ?: state.supabaseStatusMessage
+                    )
+                }
+            }
         }
 
         // Ensure standard job designations exist, check registered accounts, then restore session
@@ -86,6 +130,9 @@ class ContractorViewModel(application: Application) : AndroidViewModel(applicati
                 val account = repository.getAuthAccountById(savedId)
                 if (account != null && account.isActive) {
                     applyAuthenticatedAccount(account)
+                    if (supabaseClient.hasActiveSession()) {
+                        syncWithSupabase(silent = true)
+                    }
                 } else {
                     sessionStore.clearSession()
                     _uiState.update {
@@ -310,6 +357,10 @@ class ContractorViewModel(application: Application) : AndroidViewModel(applicati
             when (val result = repository.login(identifier, password, isContractorEmailLogin)) {
                 is AuthResult.Success -> {
                     applyAuthenticatedAccount(result.account)
+                    refreshSupabaseStatus()
+                    if (supabaseClient.hasActiveSession()) {
+                        syncWithSupabase(silent = true)
+                    }
                     showSnackbar(
                         if (useEnglish) "Welcome, ${result.account.fullName}!"
                         else "স্বাগতম, ${result.account.fullName}!"
@@ -352,6 +403,10 @@ class ContractorViewModel(application: Application) : AndroidViewModel(applicati
             ) {
                 is AuthResult.Success -> {
                     applyAuthenticatedAccount(result.account)
+                    refreshSupabaseStatus()
+                    if (supabaseClient.hasActiveSession()) {
+                        syncWithSupabase(silent = true)
+                    }
                     showSnackbar(
                         if (useEnglish) "Contractor account & organization created! Welcome, ${result.account.fullName}."
                         else "ঠিকাদার অ্যাকাউন্ট ও প্রতিষ্ঠান সেটআপ সম্পন্ন হয়েছে! স্বাগতম, ${result.account.fullName}।"
@@ -397,6 +452,10 @@ class ContractorViewModel(application: Application) : AndroidViewModel(applicati
     fun logout() {
         val useEnglish = _uiState.value.isEnglishLanguage
         sessionStore.clearSession()
+        viewModelScope.launch {
+            supabaseClient.signOut()
+            refreshSupabaseStatus()
+        }
         _uiState.update {
             it.copy(
                 isAuthenticated = false,
@@ -406,6 +465,144 @@ class ContractorViewModel(application: Application) : AndroidViewModel(applicati
                 currentTab = 0,
                 messageSnackbar = if (useEnglish) "Signed out successfully." else "সফলভাবে লগআউট হয়েছে।"
             )
+        }
+    }
+
+    // --- Supabase Cloud Configuration, Diagnostics & Sync ---
+
+    fun refreshSupabaseStatus() {
+        val config = supabaseConfigStore.getConfig()
+        _uiState.update {
+            it.copy(
+                supabaseConfigured = config.isConfigured(),
+                supabaseUrl = config.normalizedUrl,
+                supabaseAnonKeyMasked = config.maskedAnonKey(),
+                supabaseHasSession = supabaseClient.hasActiveSession(),
+                lastSyncedAt = supabaseConfigStore.getLastSyncedAt(),
+                hasPendingCloudSync = supabaseConfigStore.hasPendingChanges()
+            )
+        }
+    }
+
+    fun saveSupabaseCredentials(url: String, anonKey: String) {
+        val cleanUrl = url.trim().trimEnd('/')
+        val cleanKey = anonKey.trim()
+        val useEnglish = _uiState.value.isEnglishLanguage
+        if (!cleanUrl.startsWith("https://") && !cleanUrl.startsWith("http://")) {
+            showSnackbar(
+                if (useEnglish) "Enter a valid Supabase URL starting with https://"
+                else "https:// দিয়ে শুরু হওয়া সঠিক Supabase URL দিন।"
+            )
+            return
+        }
+        if (cleanKey.isEmpty()) {
+            showSnackbar(
+                if (useEnglish) "Supabase Anon Key cannot be empty."
+                else "Supabase Anon Key খালি রাখা যাবে না।"
+            )
+            return
+        }
+        supabaseConfigStore.saveRuntimeConfig(cleanUrl, cleanKey)
+        _uiState.update { it.copy(supabaseConnected = null, supabaseStatusMessage = null) }
+        refreshSupabaseStatus()
+        testSupabaseConnection()
+    }
+
+    fun resetSupabaseCredentialsToDefaults() {
+        supabaseConfigStore.clearRuntimeConfig()
+        _uiState.update { it.copy(supabaseConnected = null, supabaseStatusMessage = null) }
+        refreshSupabaseStatus()
+        val useEnglish = _uiState.value.isEnglishLanguage
+        showSnackbar(
+            if (useEnglish) "Reset to .env / BuildConfig Supabase credentials."
+            else ".env / BuildConfig ডিফল্ট সেটিংসে ফিরে এসেছে।"
+        )
+    }
+
+    fun testSupabaseConnection() {
+        viewModelScope.launch {
+            val useEnglish = _uiState.value.isEnglishLanguage
+            _uiState.update { it.copy(isSupabaseTesting = true) }
+            when (val result = supabaseClient.testConnection()) {
+                is SupabaseConnectionResult.Connected -> {
+                    val msg = if (useEnglish) result.messageEn else result.messageBn
+                    _uiState.update {
+                        it.copy(
+                            isSupabaseTesting = false,
+                            supabaseConnected = result.schemaReady,
+                            supabaseStatusMessage = msg
+                        )
+                    }
+                    showSnackbar(msg)
+                }
+                is SupabaseConnectionResult.NotConfigured -> {
+                    val msg = if (useEnglish) result.messageEn else result.messageBn
+                    _uiState.update {
+                        it.copy(
+                            isSupabaseTesting = false,
+                            supabaseConnected = false,
+                            supabaseStatusMessage = msg
+                        )
+                    }
+                    showSnackbar(msg)
+                }
+                is SupabaseConnectionResult.Error -> {
+                    val msg = if (useEnglish) result.messageEn else result.messageBn
+                    _uiState.update {
+                        it.copy(
+                            isSupabaseTesting = false,
+                            supabaseConnected = false,
+                            supabaseStatusMessage = msg
+                        )
+                    }
+                    showSnackbar(msg)
+                }
+            }
+            refreshSupabaseStatus()
+        }
+    }
+
+    fun syncWithSupabase(silent: Boolean = false) {
+        viewModelScope.launch {
+            val useEnglish = _uiState.value.isEnglishLanguage
+            when (val result = supabaseSyncManager.syncBidirectional()) {
+                is SupabaseSyncResult.Success -> {
+                    val activeAccount = _uiState.value.currentAccount
+                    if (activeAccount != null && activeAccount.role == AppRole.CONTRACTOR && activeAccount.email.isNotBlank()) {
+                        repository.getAuthAccountByEmail(activeAccount.email)?.let { syncedAccount ->
+                            applyAuthenticatedAccount(syncedAccount)
+                        }
+                    }
+                    val msg = if (useEnglish) {
+                        "Cloud sync complete (${result.pushedRecords} pushed, ${result.pulledRecords} pulled)."
+                    } else {
+                        "ক্লাউড সিঙ্ক সম্পন্ন (${result.pushedRecords}টি আপলোড, ${result.pulledRecords}টি ডাউনলোড)।"
+                    }
+                    _uiState.update {
+                        it.copy(
+                            supabaseConnected = true,
+                            supabaseStatusMessage = msg
+                        )
+                    }
+                    if (!silent) showSnackbar(msg)
+                }
+                is SupabaseSyncResult.Skipped -> {
+                    val msg = if (useEnglish) result.messageEn else result.messageBn
+                    _uiState.update { it.copy(supabaseStatusMessage = msg) }
+                    if (!silent) showSnackbar(msg)
+                }
+                is SupabaseSyncResult.Failure -> {
+                    val msg = if (useEnglish) result.messageEn else result.messageBn
+                    _uiState.update {
+                        it.copy(
+                            supabaseConnected = false,
+                            supabaseStatusMessage = msg
+                        )
+                    }
+                    if (!silent) showSnackbar(msg)
+                }
+            }
+            refreshSupabaseStatus()
         }
     }
 

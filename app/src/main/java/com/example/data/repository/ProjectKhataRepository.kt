@@ -2,6 +2,11 @@ package com.example.data.repository
 
 import com.example.data.dao.ProjectKhataDao
 import com.example.data.model.*
+import com.example.data.remote.supabase.CloudSyncTrigger
+import com.example.data.remote.supabase.SupabaseAuthGateway
+import com.example.data.remote.supabase.SupabaseAuthOutcome
+import com.example.data.remote.supabase.SupabaseMemberLoginOutcome
+import com.example.data.remote.supabase.toEntity
 import com.example.util.PasswordHasher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -14,7 +19,11 @@ sealed class AuthResult {
     data class Error(val messageBn: String, val messageEn: String) : AuthResult()
 }
 
-class ProjectKhataRepository(private val dao: ProjectKhataDao) {
+class ProjectKhataRepository(
+    private val dao: ProjectKhataDao,
+    private val supabaseAuth: SupabaseAuthGateway? = null,
+    private val cloudSync: CloudSyncTrigger? = null
+) {
 
     val organization: Flow<OrganizationEntity?> = dao.getOrganization()
     val allProjects: Flow<List<ProjectEntity>> = dao.getAllProjects()
@@ -690,6 +699,10 @@ class ProjectKhataRepository(private val dao: ProjectKhataDao) {
         return dao.getAuthAccountById(accountId)
     }
 
+    suspend fun getAuthAccountByEmail(email: String): AuthAccountEntity? {
+        return dao.getAuthAccountByEmail(email)
+    }
+
     suspend fun getPrimaryAuthAccountByRole(role: AppRole): AuthAccountEntity? {
         return dao.getPrimaryAuthAccountByRole(role)
     }
@@ -715,6 +728,61 @@ class ProjectKhataRepository(private val dao: ProjectKhataDao) {
                     messageEn = "Please enter a valid email address for Contractor sign in."
                 )
             }
+
+            // Try online Supabase Auth first for Contractor accounts; fall back to Room if offline.
+            if (supabaseAuth != null && supabaseAuth.isConfigured()) {
+                when (val remoteOutcome = supabaseAuth.signInContractor(email, password)) {
+                    is SupabaseAuthOutcome.Authenticated -> {
+                        val hashed = withContext(Dispatchers.Default) {
+                            PasswordHasher.hashPassword(password)
+                        }
+                        val existingLocal = dao.getAuthAccountByEmail(email)
+                        val syncedAccount = if (existingLocal != null) {
+                            val updated = existingLocal.copy(
+                                passwordSalt = hashed.saltHex,
+                                passwordHash = hashed.hashHex
+                            )
+                            dao.updateAuthAccount(updated)
+                            updated
+                        } else {
+                            // Fresh device sign-in: provision local contractor shell before cloud pull
+                            val org = dao.getOrganizationSync()
+                            val created = AuthAccountEntity(
+                                id = "auth_contractor_" + remoteOutcome.userId.take(8),
+                                mobile = org?.contractorMobile.orEmpty(),
+                                fullName = org?.contractorName?.ifBlank { email.substringBefore("@") }
+                                    ?: email.substringBefore("@"),
+                                organizationName = org?.name.orEmpty(),
+                                email = email,
+                                role = AppRole.CONTRACTOR,
+                                linkedEntityId = org?.id ?: "org_1",
+                                passwordSalt = hashed.saltHex,
+                                passwordHash = hashed.hashHex,
+                                mustChangePassword = false,
+                                isActive = true
+                            )
+                            dao.insertAuthAccount(created)
+                            created
+                        }
+                        return AuthResult.Success(syncedAccount)
+                    }
+                    is SupabaseAuthOutcome.Failure -> {
+                        if (!remoteOutcome.isNetworkError) {
+                            return AuthResult.Error(
+                                messageBn = remoteOutcome.messageBn,
+                                messageEn = remoteOutcome.messageEn
+                            )
+                        }
+                    }
+                    is SupabaseAuthOutcome.EmailConfirmationRequired -> {
+                        return AuthResult.Error(
+                            messageBn = "অনুগ্রহ করে প্রথমে আপনার ইমেইল ভেরিফিকেশন সম্পন্ন করুন।",
+                            messageEn = "Please confirm your email address before signing in."
+                        )
+                    }
+                }
+            }
+
             val found = dao.getAuthAccountByEmail(email)
                 ?: return AuthResult.Error(
                     messageBn = "এই ইমেইলে কোনো ঠিকাদার অ্যাকাউন্ট পাওয়া যায়নি। নতুন হলে রেজিস্ট্রেশন ট্যাব থেকে অ্যাকাউন্ট তৈরি করুন।",
@@ -735,6 +803,38 @@ class ProjectKhataRepository(private val dao: ProjectKhataDao) {
                     messageEn = "Please enter a valid 11-digit mobile number (e.g., 019XXXXXXXX)."
                 )
             }
+
+            // Try online Supabase member RPC first so Supervisors, Workers & Clients can sign in across devices
+            if (supabaseAuth != null && supabaseAuth.isConfigured()) {
+                when (val remoteMember = supabaseAuth.authenticateMemberByMobile(mobile, password)) {
+                    is SupabaseMemberLoginOutcome.Success -> {
+                        val syncedMember = cloudSync?.applyMemberWorkspace(remoteMember.payload)
+                            ?: remoteMember.payload.account?.toEntity()?.also { dao.insertAuthAccount(it) }
+                        if (syncedMember != null) {
+                            if (!syncedMember.mustChangePassword &&
+                                (syncedMember.role == AppRole.WORKER || syncedMember.role == AppRole.SUPERVISOR) &&
+                                syncedMember.linkedEntityId.isNotBlank()
+                            ) {
+                                dao.getWorkerByIdSync(syncedMember.linkedEntityId)?.let { worker ->
+                                    if (!worker.hasLoggedIn) {
+                                        dao.updateWorker(worker.copy(hasLoggedIn = true))
+                                    }
+                                }
+                            }
+                            return AuthResult.Success(syncedMember)
+                        }
+                    }
+                    is SupabaseMemberLoginOutcome.Failure -> {
+                        if (!remoteMember.isNetworkOrNotFoundFallback) {
+                            return AuthResult.Error(
+                                messageBn = remoteMember.messageBn,
+                                messageEn = remoteMember.messageEn
+                            )
+                        }
+                    }
+                }
+            }
+
             val found = dao.getAuthAccountByMobile(mobile)
                 ?: return AuthResult.Error(
                     messageBn = "এই মোবাইল নম্বরে কোনো অ্যাকাউন্ট পাওয়া যায়নি। অনুগ্রহ করে ঠিকাদারের সাথে যোগাযোগ করুন।",
@@ -791,6 +891,7 @@ class ProjectKhataRepository(private val dao: ProjectKhataDao) {
             dao.getWorkerByIdSync(account.linkedEntityId)?.let { worker ->
                 if (!worker.hasLoggedIn) {
                     dao.updateWorker(worker.copy(hasLoggedIn = true))
+                    cloudSync?.markDirtyAndSyncAsync()
                 }
             }
         }
@@ -870,6 +971,21 @@ class ProjectKhataRepository(private val dao: ProjectKhataDao) {
             )
         }
 
+        if (supabaseAuth != null && supabaseAuth.isConfigured()) {
+            when (val signUpOutcome = supabaseAuth.signUpContractor(normalizedEmail, password, cleanName, cleanOrg)) {
+                is SupabaseAuthOutcome.Failure -> {
+                    if (!signUpOutcome.isNetworkError) {
+                        return AuthResult.Error(
+                            messageBn = signUpOutcome.messageBn,
+                            messageEn = signUpOutcome.messageEn
+                        )
+                    }
+                }
+                is SupabaseAuthOutcome.Authenticated,
+                is SupabaseAuthOutcome.EmailConfirmationRequired -> Unit
+            }
+        }
+
         val hashed = withContext(Dispatchers.Default) {
             PasswordHasher.hashPassword(password)
         }
@@ -937,6 +1053,17 @@ class ProjectKhataRepository(private val dao: ProjectKhataDao) {
         )
         dao.updateAuthAccount(updated)
 
+        if (updated.role == AppRole.CONTRACTOR && supabaseAuth != null && supabaseAuth.hasActiveSession()) {
+            supabaseAuth.updatePassword(newPassword)
+        } else if (updated.role != AppRole.CONTRACTOR && supabaseAuth != null && supabaseAuth.isConfigured()) {
+            supabaseAuth.updateMemberPassword(
+                mobile = updated.mobile,
+                currentPasswordHash = current.passwordHash,
+                newSalt = updated.passwordSalt,
+                newHash = updated.passwordHash
+            )
+        }
+
         if ((updated.role == AppRole.WORKER || updated.role == AppRole.SUPERVISOR) &&
             updated.linkedEntityId.isNotBlank()
         ) {
@@ -976,6 +1103,7 @@ class ProjectKhataRepository(private val dao: ProjectKhataDao) {
             newValues = newVal
         )
         dao.insertAuditLog(log)
+        cloudSync?.markDirtyAndSyncAsync()
     }
 
     companion object {

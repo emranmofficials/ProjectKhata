@@ -1138,7 +1138,286 @@ fun SettingsScreen(
                 }
             }
         }
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        SupabaseCloudSyncCard(
+            uiState = uiState,
+            viewModel = viewModel
+        )
+
         Spacer(modifier = Modifier.height(100.dp))
+    }
+}
+
+@Composable
+private fun SupabaseCloudSyncCard(
+    uiState: UiState,
+    viewModel: ContractorViewModel
+) {
+    val useEnglish = uiState.isEnglishLanguage
+    var showConfigDialog by rememberSaveable { mutableStateOf(false) }
+
+    val statusText = when {
+        !uiState.supabaseConfigured -> if (useEnglish) "Not configured" else "কনফিগার করা হয়নি"
+        uiState.supabaseConnected == true -> if (useEnglish) "Connected" else "সংযুক্ত (Connected)"
+        uiState.supabaseConnected == false -> if (useEnglish) "Attention needed" else "সংযোগ সমস্যা"
+        uiState.supabaseHasSession -> if (useEnglish) "Session active" else "সেশন সক্রিয়"
+        else -> if (useEnglish) "Configured (untested)" else "কনফিগার করা আছে"
+    }
+
+    val badgeContainer = when {
+        uiState.supabaseConnected == true -> MaterialTheme.colorScheme.primaryContainer
+        uiState.supabaseConnected == false -> MaterialTheme.colorScheme.errorContainer
+        else -> MaterialTheme.colorScheme.surfaceVariant
+    }
+    val badgeContent = when {
+        uiState.supabaseConnected == true -> MaterialTheme.colorScheme.onPrimaryContainer
+        uiState.supabaseConnected == false -> MaterialTheme.colorScheme.onErrorContainer
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    Card(
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = if (uiState.supabaseConnected == true) Icons.Default.CloudDone else Icons.Default.Cloud,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = if (useEnglish) "Supabase Cloud Sync" else "Supabase ক্লাউড সিঙ্ক",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+
+                Surface(
+                    color = badgeContainer,
+                    shape = RoundedCornerShape(20.dp)
+                ) {
+                    Text(
+                        text = statusText,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = badgeContent,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+            }
+
+            Text(
+                text = if (useEnglish) {
+                    "Offline-first mode: all changes save to local Room DB first and sync automatically to Supabase Postgres."
+                } else {
+                    "অফলাইন-ফার্স্ট মোড: সব ডেটা প্রথমে লোকাল Room ডাটাবেজে সেভ হয় এবং অনলাইনে থাকলে Supabase Postgres-এ সিঙ্ক হয়।"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            if (uiState.supabaseConfigured) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = "URL: ${uiState.supabaseUrl}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "Anon Key: ${uiState.supabaseAnonKeyMasked}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        val syncTimeText = uiState.lastSyncedAt?.let { ts ->
+                            val formatted = remember(ts) {
+                                java.text.SimpleDateFormat("dd MMM yyyy, hh:mm a", java.util.Locale.getDefault())
+                                    .format(java.util.Date(ts))
+                            }
+                            if (useEnglish) "Last synced: $formatted" else "সর্বশেষ সিঙ্ক: $formatted"
+                        } ?: if (useEnglish) "Not synced yet" else "এখনো সিঙ্ক হয়নি"
+                        Text(
+                            text = syncTimeText + if (uiState.hasPendingCloudSync) {
+                                if (useEnglish) " • Pending changes" else " • পেন্ডিং পরিবর্তন আছে"
+                            } else "",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+            }
+
+            uiState.supabaseStatusMessage?.let { msg ->
+                Text(
+                    text = msg,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (uiState.supabaseConnected == false) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = { viewModel.testSupabaseConnection() },
+                    enabled = !uiState.isSupabaseTesting && !uiState.isSupabaseSyncing,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("supabase_test_connection_btn"),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    if (uiState.isSupabaseTesting) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                    } else {
+                        Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (useEnglish) "Test" else "টেস্ট",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Button(
+                    onClick = { viewModel.syncWithSupabase(silent = false) },
+                    enabled = uiState.supabaseConfigured && !uiState.isSupabaseSyncing && !uiState.isSupabaseTesting,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("supabase_sync_now_btn"),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    if (uiState.isSupabaseSyncing) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.onPrimary
+                        )
+                    } else {
+                        Icon(Icons.Default.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (useEnglish) "Sync Now" else "সিঙ্ক করুন",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            TextButton(
+                onClick = { showConfigDialog = true },
+                modifier = Modifier
+                    .align(Alignment.End)
+                    .testTag("supabase_configure_btn")
+            ) {
+                Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(if (useEnglish) "Configure URL & Key" else "URL ও Key সেটআপ করুন")
+            }
+        }
+    }
+
+    if (showConfigDialog) {
+        var urlInput by remember(uiState.supabaseUrl) { mutableStateOf(uiState.supabaseUrl) }
+        var keyInput by remember { mutableStateOf("") }
+
+        AlertDialog(
+            onDismissRequest = { showConfigDialog = false },
+            title = {
+                Text(
+                    text = if (useEnglish) "Configure Supabase Project" else "Supabase প্রজেক্ট সেটআপ",
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = if (useEnglish) {
+                            "You can also set SUPABASE_URL and SUPABASE_ANON_KEY in your .env file."
+                        } else {
+                            "চাইলে প্রজেক্টের .env ফাইলেও SUPABASE_URL এবং SUPABASE_ANON_KEY সেট করতে পারেন।"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = urlInput,
+                        onValueChange = { urlInput = it },
+                        label = { Text("Supabase Project URL *") },
+                        placeholder = { Text("https://xxxx.supabase.co") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = keyInput,
+                        onValueChange = { keyInput = it },
+                        label = { Text("Supabase Anon / Publishable Key *") },
+                        placeholder = { Text("eyJhbGciOi...") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.saveSupabaseCredentials(urlInput, keyInput)
+                        showConfigDialog = false
+                    },
+                    enabled = urlInput.trim().isNotEmpty() && keyInput.trim().isNotEmpty()
+                ) {
+                    Text(if (useEnglish) "Save & Test" else "সংরক্ষণ ও টেস্ট")
+                }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(
+                        onClick = {
+                            viewModel.resetSupabaseCredentialsToDefaults()
+                            showConfigDialog = false
+                        }
+                    ) {
+                        Text(if (useEnglish) "Use .env" else ".env ব্যবহার")
+                    }
+                    TextButton(onClick = { showConfigDialog = false }) {
+                        Text(if (useEnglish) "Cancel" else "বাতিল")
+                    }
+                }
+            }
+        )
     }
 }
 

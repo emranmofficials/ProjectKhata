@@ -32,6 +32,16 @@ object PasswordHasher {
         )
     }
 
+    fun deriveKeyHex(password: String, saltHex: String): String? {
+        if (saltHex.isBlank()) return null
+        return try {
+            val salt = hexToBytes(saltHex)
+            deriveKey(password, salt).toHexString()
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     fun verifyPassword(password: String, saltHex: String, expectedHashHex: String): Boolean {
         if (saltHex.isBlank() || expectedHashHex.isBlank()) return false
         return try {
