@@ -104,6 +104,12 @@ fun MainContractorApp(viewModel: ContractorViewModel) {
 
     val activeRole = uiState.activeRole
     var showRoleSwitcher by rememberSaveable { mutableStateOf(false) }
+    var showOrganizationProfileOverlay by rememberSaveable { mutableStateOf(false) }
+    var isEditingOrgInOverlay by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(activeRole) {
+        isEditingOrgInOverlay = false
+    }
 
     // 1. Contractor 5-tab state controller (maintains independent scroll & navigation stacks)
     val tabNavState = rememberTabNavigationState(
@@ -118,7 +124,7 @@ fun MainContractorApp(viewModel: ContractorViewModel) {
     var workerTab by rememberSaveable { mutableStateOf(WorkerTab.HOME) }
     val wrkListStates = remember { WorkerTab.entries.associateWith { LazyListState() } }
 
-    // 4. Client 4-tab state
+    // 4. Client 5-tab state
     var clientTab by rememberSaveable { mutableStateOf(ClientTab.OVERVIEW) }
     val cliListStates = remember { ClientTab.entries.associateWith { LazyListState() } }
 
@@ -163,7 +169,7 @@ fun MainContractorApp(viewModel: ContractorViewModel) {
         AppRole.WORKER -> workerTab != WorkerTab.HOME
         AppRole.CLIENT -> clientTab != ClientTab.OVERVIEW
     }
-    BackHandler(enabled = canHandleRoleBack) {
+    BackHandler(enabled = canHandleRoleBack && !showOrganizationProfileOverlay) {
         when (activeRole) {
             AppRole.CONTRACTOR -> {
                 tabNavState.handleBack()
@@ -224,7 +230,13 @@ fun MainContractorApp(viewModel: ContractorViewModel) {
                 activeRole = activeRole,
                 useEnglish = useEnglish,
                 showNotifications = activeRole == AppRole.CONTRACTOR,
-                onRoleSwitchClick = { showRoleSwitcher = true },
+                orgLogoUrl = uiState.organization?.logoPhotoUrl,
+                userPhotoUrl = when (activeRole) {
+                    AppRole.CONTRACTOR -> uiState.organization?.contractorPhotoUrl
+                    AppRole.SUPERVISOR -> activeSupervisor?.profilePhotoUrl
+                    AppRole.WORKER -> activeWorker?.profilePhotoUrl
+                    AppRole.CLIENT -> activeClient?.profilePhotoUrl
+                },
                 onNotificationClick = {
                     if (activeRole == AppRole.CONTRACTOR) {
                         tabNavState.pushSubRoute(ContractorTab.MORE, "approvals")
@@ -232,15 +244,9 @@ fun MainContractorApp(viewModel: ContractorViewModel) {
                     }
                 },
                 onProfileClick = {
-                    when (activeRole) {
-                        AppRole.CONTRACTOR -> {
-                            tabNavState.pushSubRoute(ContractorTab.MORE, "profile")
-                            viewModel.setTab(ContractorTab.MORE.index)
-                        }
-                        AppRole.SUPERVISOR -> supervisorTab = SupervisorTab.PROFILE
-                        AppRole.WORKER -> workerTab = WorkerTab.PROFILE
-                        AppRole.CLIENT -> clientTab = ClientTab.BILLING
-                    }
+                    // Clicking the user avatar / header profile opens the Organization Profile Page in all 4 roles
+                    isEditingOrgInOverlay = false
+                    showOrganizationProfileOverlay = true
                 }
             )
         },
@@ -421,6 +427,10 @@ fun MainContractorApp(viewModel: ContractorViewModel) {
                                     supervisor = activeSupervisor,
                                     viewModel = viewModel,
                                     onOpenRoleSwitcher = { showRoleSwitcher = true },
+                                    onOpenOrganizationProfile = {
+                                        isEditingOrgInOverlay = false
+                                        showOrganizationProfileOverlay = true
+                                    },
                                     listState = supListStates.getValue(SupervisorTab.PROFILE)
                                 )
                             }
@@ -452,6 +462,10 @@ fun MainContractorApp(viewModel: ContractorViewModel) {
                                     worker = activeWorker,
                                     viewModel = viewModel,
                                     onOpenRoleSwitcher = { showRoleSwitcher = true },
+                                    onOpenOrganizationProfile = {
+                                        isEditingOrgInOverlay = false
+                                        showOrganizationProfileOverlay = true
+                                    },
                                     listState = wrkListStates.getValue(WorkerTab.PROFILE)
                                 )
                             }
@@ -467,6 +481,10 @@ fun MainContractorApp(viewModel: ContractorViewModel) {
                                     onGoToProjects = { clientTab = ClientTab.PROJECTS },
                                     onGoToMaterials = { clientTab = ClientTab.MATERIALS },
                                     onGoToBilling = { clientTab = ClientTab.BILLING },
+                                    onOpenOrganizationProfile = {
+                                        isEditingOrgInOverlay = false
+                                        showOrganizationProfileOverlay = true
+                                    },
                                     listState = cliListStates.getValue(ClientTab.OVERVIEW)
                                 )
                                 ClientTab.PROJECTS -> ClientProjectsScreen(
@@ -487,10 +505,60 @@ fun MainContractorApp(viewModel: ContractorViewModel) {
                                     onOpenRoleSwitcher = { showRoleSwitcher = true },
                                     listState = cliListStates.getValue(ClientTab.BILLING)
                                 )
+                                ClientTab.PROFILE -> ClientProfileScreen(
+                                    uiState = uiState,
+                                    client = activeClient,
+                                    viewModel = viewModel,
+                                    onOpenRoleSwitcher = { showRoleSwitcher = true },
+                                    onOpenOrganizationProfile = {
+                                        isEditingOrgInOverlay = false
+                                        showOrganizationProfileOverlay = true
+                                    },
+                                    listState = cliListStates.getValue(ClientTab.PROFILE)
+                                )
                             }
                         }
                     }
                 }
+            }
+        }
+    }
+
+    if (showOrganizationProfileOverlay) {
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = {
+                if (isEditingOrgInOverlay) {
+                    isEditingOrgInOverlay = false
+                } else {
+                    showOrganizationProfileOverlay = false
+                }
+            },
+            properties = androidx.compose.ui.window.DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false
+            )
+        ) {
+            val isContractorOwner = uiState.currentAccount?.role == AppRole.CONTRACTOR
+            if (isEditingOrgInOverlay && isContractorOwner) {
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = MaterialTheme.colorScheme.background
+                ) {
+                    Box(modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing)) {
+                        OrgProfileScreen(
+                            uiState = uiState,
+                            viewModel = viewModel,
+                            onBack = { isEditingOrgInOverlay = false }
+                        )
+                    }
+                }
+            } else {
+                com.example.ui.screens.profile.SharedOrganizationProfileScreen(
+                    uiState = uiState,
+                    isContractorOwner = isContractorOwner,
+                    onBack = { showOrganizationProfileOverlay = false },
+                    onEditOrganization = { isEditingOrgInOverlay = true }
+                )
             }
         }
     }

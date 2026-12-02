@@ -32,15 +32,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.border
 import com.example.data.model.*
 import com.example.data.repository.ProjectKhataRepository
 import com.example.ui.components.StatusChip
+import com.example.ui.screens.profile.UniqueIdBadge
+import com.example.ui.screens.profile.WorkerOrSupervisorDetailedProfileScreen
 import com.example.ui.screens.supervisor.RoleDisplaySettingsCard
 import com.example.ui.screens.supervisor.RoleEmptyStateCard
 import com.example.ui.theme.*
 import com.example.ui.viewmodel.ContractorViewModel
 import com.example.ui.viewmodel.UiState
 import com.example.util.BanglaFormatter
+import com.example.util.WorkerProfileAvatar
+import com.example.util.effectiveUniqueCode
 
 private val WorkerBrand = AppRole.WORKER.accentColor
 
@@ -136,17 +141,34 @@ fun WorkerHomeScreen(
                                 )
                             }
                             Spacer(modifier = Modifier.width(8.dp))
-                            Surface(
-                                color = Color.White.copy(alpha = 0.16f),
-                                shape = RoundedCornerShape(10.dp)
-                            ) {
-                                Text(
-                                    text = if (details?.isActive != false) (if (useEnglish) "Active" else "সক্রিয়") else (if (useEnglish) "Inactive" else "নিষ্ক্রিয়"),
-                                    color = Color.White,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                )
+                            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Surface(
+                                    color = Color.White.copy(alpha = 0.16f),
+                                    shape = RoundedCornerShape(10.dp)
+                                ) {
+                                    Text(
+                                        text = if (details?.isActive != false) (if (useEnglish) "Active" else "সক্রিয়") else (if (useEnglish) "Inactive" else "নিষ্ক্রিয়"),
+                                        color = Color.White,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                    )
+                                }
+                                details?.let { d ->
+                                    Surface(
+                                        color = Color.White.copy(alpha = 0.14f),
+                                        shape = RoundedCornerShape(8.dp)
+                                    ) {
+                                        Text(
+                                            text = d.effectiveUniqueCode(),
+                                            color = Color(0xFFDCFCE7),
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
                             }
                         }
 
@@ -787,6 +809,7 @@ fun WorkerProfileScreen(
     worker: WorkerEntity?,
     viewModel: ContractorViewModel,
     onOpenRoleSwitcher: () -> Unit,
+    onOpenOrganizationProfile: () -> Unit = {},
     listState: LazyListState = rememberLazyListState(),
     modifier: Modifier = Modifier
 ) {
@@ -797,6 +820,27 @@ fun WorkerProfileScreen(
     }
     val useEnglish = uiState.isEnglishLanguage
     val accent = AppRole.WORKER.adaptiveAccent()
+    var showDetailedProfile by rememberSaveable { mutableStateOf(false) }
+
+    val memberDetails = remember(
+        worker,
+        uiState.designations,
+        uiState.projects,
+        uiState.attendances,
+        uiState.payments,
+        uiState.paymentAllocations
+    ) {
+        worker?.let {
+            ProjectKhataRepository.buildMemberDetails(
+                worker = it,
+                designations = uiState.designations,
+                projects = uiState.projects,
+                attendances = uiState.attendances,
+                payments = uiState.payments,
+                allocations = uiState.paymentAllocations
+            )
+        }
+    }
 
     LazyColumn(
         state = listState,
@@ -817,21 +861,16 @@ fun WorkerProfileScreen(
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Box(
-                            modifier = Modifier
-                                .size(54.dp)
-                                .clip(CircleShape)
-                                .background(WorkerBrand),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = worker?.name?.take(1) ?: "শ্র",
-                                color = Color.White,
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 22.sp
-                            )
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
+                        WorkerProfileAvatar(
+                            name = worker?.name ?: "শ্র",
+                            photoPathOrUri = worker?.profilePhotoUrl,
+                            size = 58.dp,
+                            backgroundColor = WorkerBrand,
+                            contentColor = Color.White,
+                            fallbackTextSize = 22.sp,
+                            modifier = Modifier.border(2.dp, accent, CircleShape)
+                        )
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Text(
                                 text = worker?.name ?: "শ্রমিক",
                                 fontWeight = FontWeight.Bold,
@@ -850,6 +889,56 @@ fun WorkerProfileScreen(
                                 text = worker?.mobile ?: "",
                                 fontSize = 12.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            worker?.let { w ->
+                                UniqueIdBadge(
+                                    code = w.effectiveUniqueCode(),
+                                    accentColor = accent,
+                                    useEnglish = useEnglish
+                                )
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (memberDetails != null) {
+                            FilledTonalButton(
+                                onClick = { showDetailedProfile = true },
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("wrk_detailed_profile_btn")
+                            ) {
+                                Icon(Icons.Default.Badge, contentDescription = null, modifier = Modifier.size(17.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = if (useEnglish) "Full Profile" else "বিস্তারিত প্রোফাইল",
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        Button(
+                            onClick = onOpenOrganizationProfile,
+                            colors = ButtonDefaults.buttonColors(containerColor = WorkerBrand, contentColor = Color.White),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("wrk_org_profile_btn")
+                        ) {
+                            Icon(Icons.Default.Business, contentDescription = null, modifier = Modifier.size(17.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (useEnglish) "Org Profile" else "প্রতিষ্ঠানের প্রোফাইল",
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -911,7 +1000,7 @@ fun WorkerProfileScreen(
             }
         }
 
-        if (workers.size > 1) {
+        if (uiState.currentAccount?.role == AppRole.CONTRACTOR && workers.size > 1) {
             item {
                 Card(
                     shape = RoundedCornerShape(14.dp),
@@ -951,6 +1040,28 @@ fun WorkerProfileScreen(
                 viewModel = viewModel,
                 brandColor = WorkerBrand,
                 onOpenRoleSwitcher = onOpenRoleSwitcher
+            )
+        }
+    }
+
+    if (showDetailedProfile && memberDetails != null) {
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = { showDetailedProfile = false },
+            properties = androidx.compose.ui.window.DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false
+            )
+        ) {
+            WorkerOrSupervisorDetailedProfileScreen(
+                uiState = uiState,
+                member = memberDetails,
+                assignedProjects = emptyList(),
+                accentColor = accent,
+                onBack = { showDetailedProfile = false },
+                onOpenOrganizationProfile = {
+                    showDetailedProfile = false
+                    onOpenOrganizationProfile()
+                }
             )
         }
     }

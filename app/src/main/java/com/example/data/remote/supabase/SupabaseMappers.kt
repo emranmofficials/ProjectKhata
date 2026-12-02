@@ -13,12 +13,16 @@ private inline fun <reified T : Enum<T>> safeEnum(raw: String, fallback: T): T {
 fun OrganizationEntity.toRemoteDto(remoteOrgId: String, ownerUserId: String) = RemoteOrganizationDto(
     id = remoteOrgId,
     ownerUserId = ownerUserId,
+    uniqueCode = uniqueCode,
+    contractorUniqueCode = contractorUniqueCode,
     name = name,
     address = address,
     phone = phone,
     contractorMobile = contractorMobile,
     contractorEmail = contractorEmail,
     contractorName = contractorName,
+    logoPhotoUrl = logoPhotoUrl,
+    contractorPhotoUrl = contractorPhotoUrl,
     defaultGeofenceMeters = defaultGeofenceMeters,
     showWorkerCountToClient = showWorkerCountToClient,
     isSetupComplete = isSetupComplete
@@ -26,12 +30,16 @@ fun OrganizationEntity.toRemoteDto(remoteOrgId: String, ownerUserId: String) = R
 
 fun RemoteOrganizationDto.toEntity(localOrgId: String = "org_1") = OrganizationEntity(
     id = localOrgId,
+    uniqueCode = uniqueCode,
+    contractorUniqueCode = contractorUniqueCode,
     name = name,
     address = address,
     phone = phone,
     contractorMobile = contractorMobile,
     contractorEmail = contractorEmail,
     contractorName = contractorName,
+    logoPhotoUrl = logoPhotoUrl,
+    contractorPhotoUrl = contractorPhotoUrl,
     defaultGeofenceMeters = defaultGeofenceMeters,
     showWorkerCountToClient = showWorkerCountToClient,
     isSetupComplete = isSetupComplete
@@ -44,6 +52,8 @@ fun ClientEntity.toRemoteDto(orgId: String) = RemoteClientDto(
     mobile = mobile,
     email = email,
     address = address,
+    profilePhotoUrl = profilePhotoUrl,
+    uniqueCode = uniqueCode,
     createdAt = createdAt
 )
 
@@ -53,6 +63,8 @@ fun RemoteClientDto.toEntity() = ClientEntity(
     mobile = mobile,
     email = email,
     address = address,
+    profilePhotoUrl = profilePhotoUrl,
+    uniqueCode = uniqueCode,
     createdAt = createdAt
 )
 
@@ -102,6 +114,7 @@ fun ProjectEntity.toRemoteDto(orgId: String) = RemoteProjectDto(
     milestoneTerms = milestoneTerms,
     dailyWorkerCountEstimate = dailyWorkerCountEstimate,
     overtimeHourlyRate = overtimeHourlyRate,
+    uniqueCode = uniqueCode,
     createdAt = createdAt
 )
 
@@ -131,6 +144,7 @@ fun RemoteProjectDto.toEntity() = ProjectEntity(
     milestoneTerms = milestoneTerms,
     dailyWorkerCountEstimate = dailyWorkerCountEstimate,
     overtimeHourlyRate = overtimeHourlyRate,
+    uniqueCode = uniqueCode,
     createdAt = createdAt
 )
 
@@ -157,8 +171,11 @@ fun WorkerEntity.toRemoteDto(orgId: String) = RemoteWorkerDto(
     paymentMethodPreference = paymentMethodPreference,
     paymentAccountNumber = paymentAccountNumber,
     specialNotes = specialNotes,
+    customDailyWage = customDailyWage,
+    customHourlyOvertimeRate = customHourlyOvertimeRate,
     defaultPasswordRule = defaultPasswordRule,
     assignedProjectIds = assignedProjectIds,
+    uniqueCode = uniqueCode,
     createdAt = createdAt
 )
 
@@ -184,8 +201,11 @@ fun RemoteWorkerDto.toEntity() = WorkerEntity(
     paymentMethodPreference = paymentMethodPreference,
     paymentAccountNumber = paymentAccountNumber,
     specialNotes = specialNotes,
+    customDailyWage = customDailyWage,
+    customHourlyOvertimeRate = customHourlyOvertimeRate,
     defaultPasswordRule = defaultPasswordRule,
     assignedProjectIds = assignedProjectIds,
+    uniqueCode = uniqueCode,
     createdAt = createdAt
 )
 
@@ -451,6 +471,7 @@ fun AuthAccountEntity.toRemoteDto(orgId: String) = RemoteAuthAccountDto(
     passwordHash = passwordHash,
     mustChangePassword = mustChangePassword,
     isActive = isActive,
+    uniqueCode = uniqueCode,
     createdAt = createdAt
 )
 
@@ -466,5 +487,6 @@ fun RemoteAuthAccountDto.toEntity() = AuthAccountEntity(
     passwordHash = passwordHash,
     mustChangePassword = mustChangePassword,
     isActive = isActive,
+    uniqueCode = uniqueCode,
     createdAt = createdAt
 )

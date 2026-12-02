@@ -57,7 +57,10 @@ jobs:
 
       - name: Accept Android SDK licenses
         run: |
-          yes | "${ANDROID_SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager" --licenses || true
+          SDK_DIR="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          if [ -x "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --licenses || true
+          fi
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -75,11 +78,13 @@ jobs:
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
-          echo "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$KEYSTORE_PATH"
           chmod 600 "$KEYSTORE_PATH"
 
       - name: Build release AAB and APK
-        run: ./gradlew --stacktrace :app:bundleRelease :app:assembleRelease
+        run: |
+          chmod +x ./gradlew
+          ./gradlew --stacktrace :app:bundleRelease :app:assembleRelease
 
       - name: Collect artifacts
         id: artifacts
@@ -94,7 +99,7 @@ jobs:
       - name: Upload workflow artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: projectkhata-release-${{ github.ref_name }}
+          name: projectkhata-release-${{ github.run_number }}
           path: release-artifacts/*
           if-no-files-found: error
 

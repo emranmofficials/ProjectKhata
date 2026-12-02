@@ -18,6 +18,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
@@ -120,6 +122,12 @@ fun AddProjectScreen(
     var selectedSupervisorIds by remember { mutableStateOf(emptySet<String>()) }
     var projectNotes by remember { mutableStateOf("") }
 
+    // Collapsible optional detail sections for a focused, uncluttered form
+    var showOptionalSiteDetails by remember { mutableStateOf(false) }
+    var showOptionalBudget by remember { mutableStateOf(false) }
+    var showOptionalClientDetails by remember { mutableStateOf(false) }
+    var showTeamAndNotesSection by remember { mutableStateOf(false) }
+
     val normalizedClientMobile = remember(clientMobileInput) {
         ProjectFormInputParser.normalizeClientPhoneInput(clientMobileInput)
     }
@@ -144,6 +152,9 @@ fun AddProjectScreen(
             if (clientName.isBlank()) clientName = found.name
             if (clientEmail.isBlank() && found.email.isNotBlank()) clientEmail = found.email
             if (clientAddress.isBlank() && found.address.isNotBlank()) clientAddress = found.address
+            if (found.email.isNotBlank() || found.address.isNotBlank()) {
+                showOptionalClientDetails = true
+            }
             lastAutoFilledClientId = found.id
         } else if (found == null) {
             lastAutoFilledClientId = null
@@ -160,6 +171,16 @@ fun AddProjectScreen(
     val isEndDateValid = ProjectFormInputParser.isEndDateValid(startDate, expectedEndDate)
     val isClientNameValid = clientName.trim().length >= 2
     val isClientEmailValid = PasswordHasher.isValidOptionalEmail(clientEmail)
+
+    LaunchedEffect(isEndDateValid) {
+        if (!isEndDateValid) showOptionalSiteDetails = true
+    }
+    LaunchedEffect(showValidationErrors, isClientEmailValid) {
+        if (showValidationErrors && !isClientEmailValid) showOptionalClientDetails = true
+    }
+
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val successIconTint = if (isDark) Color(0xFF4ADE80) else StatusSuccess
 
     val parsedSqftRate = ProjectFormInputParser.parseLocalizedDouble(sqftRate)
     val parsedSqftArea = ProjectFormInputParser.parseLocalizedDouble(sqftArea)
@@ -337,7 +358,7 @@ fun AddProjectScreen(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             TopAppBar(
-                windowInsets = WindowInsets(0, 0, 0, 0),
+                windowInsets = TopAppBarDefaults.windowInsets,
                 title = {
                     Column {
                         Text(
@@ -404,7 +425,17 @@ fun AddProjectScreen(
                     isSection2Ready = isSection2Ready,
                     isSection3Ready = isSection3Ready,
                     useEnglish = useEnglish,
-                    useEnglishNums = useEnglishNums
+                    useEnglishNums = useEnglishNums,
+                    onStepClick = { step ->
+                        val targetY = when (step) {
+                            1 -> section1Y
+                            2 -> section2Y
+                            else -> section3Y
+                        }
+                        coroutineScope.launch {
+                            scrollState.animateScrollTo((targetY - 24).coerceAtLeast(0))
+                        }
+                    }
                 )
 
                 // SECTION 1: Site & Schedule Details
@@ -427,7 +458,7 @@ fun AddProjectScreen(
                         },
                         leadingIcon = { Icon(Icons.Default.Business, contentDescription = null) },
                         trailingIcon = if (isNameValid) {
-                            { Icon(Icons.Default.CheckCircle, contentDescription = null, tint = StatusSuccess) }
+                            { Icon(Icons.Default.CheckCircle, contentDescription = null, tint = successIconTint) }
                         } else null,
                         isError = showValidationErrors && !isNameValid,
                         supportingText = if (showValidationErrors && !isNameValid) {
@@ -454,30 +485,6 @@ fun AddProjectScreen(
                     )
 
                     OutlinedTextField(
-                        value = buildingSpec,
-                        onValueChange = { buildingSpec = it },
-                        label = {
-                            Text(
-                                if (useEnglish) "Building / Structure Spec (Optional)"
-                                else "ভবন বা কাঠামোর বিবরণ (ঐচ্ছিক)"
-                            )
-                        },
-                        placeholder = {
-                            Text(
-                                if (useEnglish) "e.g., G+6 RCC Building, 2400 SFT/floor"
-                                else "যেমন: জি+৬ তলা আরসিসি ভবন / বেইজমেন্ট সহ"
-                            )
-                        },
-                        leadingIcon = { Icon(Icons.Default.Architecture, contentDescription = null) },
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("add_project_building_spec_input")
-                    )
-
-                    OutlinedTextField(
                         value = siteAddress,
                         onValueChange = { siteAddress = it },
                         label = { Text(if (useEnglish) "Site Location / Full Address *" else "সাইটের অবস্থান বা পূর্ণ ঠিকানা *") },
@@ -489,7 +496,7 @@ fun AddProjectScreen(
                         },
                         leadingIcon = { Icon(Icons.Default.LocationOn, contentDescription = null) },
                         trailingIcon = if (isAddressValid) {
-                            { Icon(Icons.Default.CheckCircle, contentDescription = null, tint = StatusSuccess) }
+                            { Icon(Icons.Default.CheckCircle, contentDescription = null, tint = successIconTint) }
                         } else null,
                         isError = showValidationErrors && !isAddressValid,
                         supportingText = if (showValidationErrors && !isAddressValid) {
@@ -500,6 +507,18 @@ fun AddProjectScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("add_project_site_address_input")
+                    )
+
+                    ProjectDateSelectorCard(
+                        label = if (useEnglish) "Work Start Date *" else "কাজ শুরুর তারিখ *",
+                        formattedDate = BanglaFormatter.formatBanglaDate(startDate, useEnglishNums),
+                        placeholder = if (useEnglish) "Select start date" else "শুরুর তারিখ বাছুন",
+                        icon = Icons.Default.CalendarMonth,
+                        isRequired = true,
+                        isError = showValidationErrors && !isStartDateValid,
+                        onClick = { showDatePicker(startDate) { startDate = it } },
+                        testTagName = "add_project_start_date_input",
+                        modifier = Modifier.fillMaxWidth()
                     )
 
                     SiteLocationGeofencePanel(
@@ -520,50 +539,80 @@ fun AddProjectScreen(
                         useEnglishNums = useEnglishNums
                     )
 
-                    // Zero-truncation stacked Date Cards (both tap-to-edit anytime + range validation)
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        ProjectDateSelectorCard(
-                            label = if (useEnglish) "Work Start Date *" else "কাজ শুরুর তারিখ *",
-                            formattedDate = BanglaFormatter.formatBanglaDate(startDate, useEnglishNums),
-                            placeholder = if (useEnglish) "Select start date" else "শুরুর তারিখ বাছুন",
-                            icon = Icons.Default.CalendarMonth,
-                            isRequired = true,
-                            isError = showValidationErrors && !isStartDateValid,
-                            onClick = { showDatePicker(startDate) { startDate = it } },
-                            testTagName = "add_project_start_date_input",
-                            modifier = Modifier.fillMaxWidth()
-                        )
+                    val filledSiteOptionalCount = listOf(
+                        buildingSpec.isNotBlank(),
+                        expectedEndDate.isNotBlank()
+                    ).count { it }
+                    OptionalFieldsAccordionToggle(
+                        title = if (useEnglish) "Structure Spec & Target End Date" else "ভবনের ধরন ও সম্ভাব্য সমাপ্তির তারিখ",
+                        subtitle = if (useEnglish) "Building floors, area spec & handover schedule" else "ভবনের তলা/বিবরণ এবং কাজ শেষের লক্ষ্যমাত্রা",
+                        badgeText = if (filledSiteOptionalCount > 0) {
+                            "${BanglaFormatter.toBanglaDigits(filledSiteOptionalCount, useEnglishNums)}/${BanglaFormatter.toBanglaDigits(2, useEnglishNums)} ${if (useEnglish) "added" else "পূরণ"}"
+                        } else {
+                            if (useEnglish) "Optional" else "ঐচ্ছিক"
+                        },
+                        isExpanded = showOptionalSiteDetails,
+                        onToggle = { showOptionalSiteDetails = !showOptionalSiteDetails },
+                        testTagName = "toggle_optional_site_details"
+                    )
 
-                        ProjectDateSelectorCard(
-                            label = if (useEnglish) "Expected Handover / End Date (Optional)" else "সম্ভাব্য সমাপ্তির তারিখ (ঐচ্ছিক)",
-                            formattedDate = if (expectedEndDate.isNotBlank()) {
-                                BanglaFormatter.formatBanglaDate(expectedEndDate, useEnglishNums)
-                            } else "",
-                            placeholder = if (useEnglish) "Tap to select target handover date" else "সম্ভাব্য সমাপ্তির তারিখ নির্বাচন করুন",
-                            icon = Icons.Default.EventAvailable,
-                            isRequired = false,
-                            isError = !isEndDateValid,
-                            onClick = {
-                                showDatePicker(expectedEndDate.ifBlank { startDate }) { expectedEndDate = it }
-                            },
-                            onClear = if (expectedEndDate.isNotBlank()) {
-                                { expectedEndDate = "" }
-                            } else null,
-                            testTagName = "add_project_end_date_input",
-                            modifier = Modifier.fillMaxWidth()
-                        )
-
-                        if (!isEndDateValid) {
-                            Text(
-                                text = if (useEnglish) {
-                                    "Expected end date cannot be earlier than the start date."
-                                } else {
-                                    "সম্ভাব্য সমাপ্তির তারিখ কাজ শুরুর তারিখের আগে হতে পারবে না।"
+                    AnimatedVisibility(visible = showOptionalSiteDetails) {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            OutlinedTextField(
+                                value = buildingSpec,
+                                onValueChange = { buildingSpec = it },
+                                label = {
+                                    Text(
+                                        if (useEnglish) "Building / Structure Spec (Optional)"
+                                        else "ভবন বা কাঠামোর বিবরণ (ঐচ্ছিক)"
+                                    )
                                 },
-                                fontSize = 12.sp,
-                                color = StatusUrgent,
-                                fontWeight = FontWeight.Medium
+                                placeholder = {
+                                    Text(
+                                        if (useEnglish) "e.g., G+6 RCC Building, 2400 SFT/floor"
+                                        else "যেমন: জি+৬ তলা আরসিসি ভবন / বেইজমেন্ট সহ"
+                                    )
+                                },
+                                leadingIcon = { Icon(Icons.Default.Architecture, contentDescription = null) },
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                                singleLine = true,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("add_project_building_spec_input")
                             )
+
+                            ProjectDateSelectorCard(
+                                label = if (useEnglish) "Expected Handover / End Date (Optional)" else "সম্ভাব্য সমাপ্তির তারিখ (ঐচ্ছিক)",
+                                formattedDate = if (expectedEndDate.isNotBlank()) {
+                                    BanglaFormatter.formatBanglaDate(expectedEndDate, useEnglishNums)
+                                } else "",
+                                placeholder = if (useEnglish) "Tap to select target handover date" else "সম্ভাব্য সমাপ্তির তারিখ নির্বাচন করুন",
+                                icon = Icons.Default.EventAvailable,
+                                isRequired = false,
+                                isError = !isEndDateValid,
+                                onClick = {
+                                    showDatePicker(expectedEndDate.ifBlank { startDate }) { expectedEndDate = it }
+                                },
+                                onClear = if (expectedEndDate.isNotBlank()) {
+                                    { expectedEndDate = "" }
+                                } else null,
+                                testTagName = "add_project_end_date_input",
+                                modifier = Modifier.fillMaxWidth()
+                            )
+
+                            if (!isEndDateValid) {
+                                Text(
+                                    text = if (useEnglish) {
+                                        "Expected end date cannot be earlier than the start date."
+                                    } else {
+                                        "সম্ভাব্য সমাপ্তির তারিখ কাজ শুরুর তারিখের আগে হতে পারবে না।"
+                                    },
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.error,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
                         }
                     }
                 }
@@ -648,30 +697,46 @@ fun AddProjectScreen(
                         }
                     }
 
-                    OutlinedTextField(
-                        value = estimatedBudget,
-                        onValueChange = { estimatedBudget = it },
-                        label = {
-                            Text(
-                                if (useEnglish) "Overall Estimated Budget (৳) (Optional)"
-                                else "প্রাক্কলিত বা সামগ্রিক প্রজেক্ট বাজেট (ঐচ্ছিক)"
-                            )
+                    val parsedBudgetVal = ProjectFormInputParser.parseLocalizedDouble(estimatedBudget)
+                    OptionalFieldsAccordionToggle(
+                        title = if (useEnglish) "Overall Estimated Budget" else "সামগ্রিক প্রাক্কলিত প্রজেক্ট বাজেট",
+                        subtitle = if (useEnglish) "Optional cap for site expense alerts" else "ব্যয় ও বাজেট তুলনার জন্য ঐচ্ছিক সীমা",
+                        badgeText = if (parsedBudgetVal != null && parsedBudgetVal > 0.0) {
+                            BanglaFormatter.formatTaka(parsedBudgetVal, useEnglishNums)
+                        } else {
+                            if (useEnglish) "Optional" else "ঐচ্ছিক"
                         },
-                        placeholder = { Text(if (useEnglish) "e.g., 3500000" else "যেমন: ৩৫,০০,০০০") },
-                        prefix = { Text("৳ ", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) },
-                        supportingText = {
-                            Text(
-                                if (useEnglish) "Used to track site expense variance and budget alerts."
-                                else "সাইটের মোট ব্যয় ও বাজেট তুলনার জন্য ব্যবহৃত হবে।"
-                            )
-                        },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("add_project_budget_input")
+                        isExpanded = showOptionalBudget,
+                        onToggle = { showOptionalBudget = !showOptionalBudget },
+                        testTagName = "toggle_optional_budget"
                     )
+
+                    AnimatedVisibility(visible = showOptionalBudget) {
+                        OutlinedTextField(
+                            value = estimatedBudget,
+                            onValueChange = { estimatedBudget = it },
+                            label = {
+                                Text(
+                                    if (useEnglish) "Overall Estimated Budget (৳) (Optional)"
+                                    else "প্রাক্কলিত বা সামগ্রিক প্রজেক্ট বাজেট (ঐচ্ছিক)"
+                                )
+                            },
+                            placeholder = { Text(if (useEnglish) "e.g., 3500000" else "যেমন: ৩৫,০০,০০০") },
+                            prefix = { Text("৳ ", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) },
+                            supportingText = {
+                                Text(
+                                    if (useEnglish) "Used to track site expense variance and budget alerts."
+                                    else "সাইটের মোট ব্যয় ও বাজেট তুলনার জন্য ব্যবহৃত হবে।"
+                                )
+                            },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("add_project_budget_input")
+                        )
+                    }
                 }
 
                 // SECTION 3: Client / Owner Information (CT-06, CT-07)
@@ -691,7 +756,7 @@ fun AddProjectScreen(
                         placeholder = { Text(if (useEnglish) "e.g., Engr. Kamal Hossain" else "যেমন: মোঃ আব্দুল লতিফ") },
                         leadingIcon = { Icon(Icons.Default.Person, contentDescription = null) },
                         trailingIcon = if (isClientNameValid) {
-                            { Icon(Icons.Default.CheckCircle, contentDescription = null, tint = StatusSuccess) }
+                            { Icon(Icons.Default.CheckCircle, contentDescription = null, tint = successIconTint) }
                         } else null,
                         isError = showValidationErrors && !isClientNameValid,
                         supportingText = if (showValidationErrors && !isClientNameValid) {
@@ -705,26 +770,19 @@ fun AddProjectScreen(
                             .testTag("add_project_client_name_input")
                     )
 
-                    // Integrated +880 prefix field with live 11-digit progress counter
+                    // Clean 11-digit BD mobile field without confusing +880 017... double-zero prefix
                     OutlinedTextField(
                         value = clientMobileInput,
                         onValueChange = { clientMobileInput = it },
                         label = { Text(if (useEnglish) "Client Mobile (11 digits) *" else "ক্লায়েন্টের মোবাইল নম্বর *") },
                         placeholder = { Text(if (useEnglishNums) "017XXXXXXXX" else "০১৭XXXXXXXX") },
                         leadingIcon = { Icon(Icons.Default.PhoneAndroid, contentDescription = null) },
-                        prefix = {
-                            Text(
-                                text = if (useEnglishNums) "+880 " else "+৮৮০ ",
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        },
                         trailingIcon = {
                             if (isClientMobileValid) {
                                 Icon(
                                     imageVector = Icons.Default.CheckCircle,
                                     contentDescription = if (useEnglish) "Valid mobile" else "সঠিক নম্বর",
-                                    tint = StatusSuccess
+                                    tint = successIconTint
                                 )
                             } else if (clientMobileInput.isNotBlank()) {
                                 Text(
@@ -744,7 +802,14 @@ fun AddProjectScreen(
                                     else "সঠিক ১১ সংখ্যার বাংলাদেশি মোবাইল নম্বর (০১৩–০১৯) লিখুন।"
                                 )
                             }
-                        } else null,
+                        } else {
+                            {
+                                Text(
+                                    if (useEnglish) "11-digit BD mobile number (e.g., 017XXXXXXXX)"
+                                    else "১১ সংখ্যার মোবাইল নম্বর লিখুন (যেমন: ০১৭XXXXXXXX)"
+                                )
+                            }
+                        },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = ImeAction.Next),
                         singleLine = true,
                         shape = RoundedCornerShape(12.dp),
@@ -760,115 +825,160 @@ fun AddProjectScreen(
                         useEnglish = useEnglish
                     )
 
-                    OutlinedTextField(
-                        value = clientEmail,
-                        onValueChange = { clientEmail = it },
-                        label = { Text(if (useEnglish) "Client Email (Optional)" else "ক্লায়েন্টের ইমেইল (ঐচ্ছিক)") },
-                        placeholder = { Text("client@example.com") },
-                        leadingIcon = { Icon(Icons.Default.Email, contentDescription = null) },
-                        isError = showValidationErrors && !isClientEmailValid,
-                        supportingText = if (showValidationErrors && !isClientEmailValid) {
-                            { Text(if (useEnglish) "Enter a valid email address." else "সঠিক ইমেইল ঠিকানা লিখুন।") }
-                        } else null,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("add_project_client_email_input")
-                    )
-
-                    OutlinedTextField(
-                        value = clientAddress,
-                        onValueChange = { clientAddress = it },
-                        label = { Text(if (useEnglish) "Client Contact Address (Optional)" else "ক্লায়েন্টের যোগাযোগের ঠিকানা (ঐচ্ছিক)") },
-                        placeholder = {
-                            Text(
-                                if (useEnglish) "House, Road, Area, City"
-                                else "বাসা/অফিস নম্বর, রোড, এলাকা, শহর"
-                            )
+                    val filledClientOptionalCount = listOf(
+                        clientEmail.isNotBlank(),
+                        clientAddress.isNotBlank()
+                    ).count { it }
+                    OptionalFieldsAccordionToggle(
+                        title = if (useEnglish) "Client Email & Contact Address" else "ক্লায়েন্টের ইমেইল ও যোগাযোগের ঠিকানা",
+                        subtitle = if (useEnglish) "Optional email and mailing address" else "অতিরিক্ত যোগাযোগের তথ্য",
+                        badgeText = if (filledClientOptionalCount > 0) {
+                            "${BanglaFormatter.toBanglaDigits(filledClientOptionalCount, useEnglishNums)}/${BanglaFormatter.toBanglaDigits(2, useEnglishNums)} ${if (useEnglish) "added" else "পূরণ"}"
+                        } else {
+                            if (useEnglish) "Optional" else "ঐচ্ছিক"
                         },
-                        leadingIcon = { Icon(Icons.Default.Home, contentDescription = null) },
-                        minLines = 2,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("add_project_client_address_input")
-                    )
-                }
-
-                // SECTION 4: Site Team & Special Notes (Optional)
-                ProjectFormSectionCard(
-                    icon = Icons.Default.Engineering,
-                    title = if (useEnglish) "4. Site Team & Notes" else "৪. সাইট টিম ও বিশেষ নোট",
-                    subtitle = if (useEnglish) "Pre-assign supervisors and record handover instructions" else "শুরুতেই সুপারভাইজার নিয়োগ ও গুরুত্বপূর্ণ নির্দেশনা (ঐচ্ছিক)"
-                ) {
-                    SupervisorAssignmentSection(
-                        supervisors = activeSupervisors,
-                        selectedSupervisorIds = selectedSupervisorIds,
-                        onToggleSupervisor = { id ->
-                            selectedSupervisorIds = if (id in selectedSupervisorIds) {
-                                selectedSupervisorIds - id
-                            } else {
-                                selectedSupervisorIds + id
-                            }
-                        },
-                        useEnglish = useEnglish,
-                        useEnglishNums = useEnglishNums
+                        isExpanded = showOptionalClientDetails,
+                        onToggle = { showOptionalClientDetails = !showOptionalClientDetails },
+                        testTagName = "toggle_optional_client_details"
                     )
 
-                    OutlinedTextField(
-                        value = projectNotes,
-                        onValueChange = { projectNotes = it },
-                        label = { Text(if (useEnglish) "Project Notes / Instructions (Optional)" else "বিশেষ নির্দেশনা বা প্রজেক্ট নোট (ঐচ্ছিক)") },
-                        placeholder = {
-                            Text(
-                                if (useEnglish) "e.g., Soil test done, piling begins next week, RAJUK drawing attached"
-                                else "যেমন: সয়েল টেস্ট সম্পন্ন, পাইলিং বা কাজের বিশেষ শর্তাবলী"
-                            )
-                        },
-                        leadingIcon = { Icon(Icons.Default.EditNote, contentDescription = null) },
-                        minLines = 2,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("add_project_notes_input")
-                    )
-
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(12.dp),
-                            verticalAlignment = Alignment.Top
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Info,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
+                    AnimatedVisibility(visible = showOptionalClientDetails) {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            OutlinedTextField(
+                                value = clientEmail,
+                                onValueChange = { clientEmail = it },
+                                label = { Text(if (useEnglish) "Client Email (Optional)" else "ক্লায়েন্টের ইমেইল (ঐচ্ছিক)") },
+                                placeholder = { Text("client@example.com") },
+                                leadingIcon = { Icon(Icons.Default.Email, contentDescription = null) },
+                                isError = showValidationErrors && !isClientEmailValid,
+                                supportingText = if (showValidationErrors && !isClientEmailValid) {
+                                    { Text(if (useEnglish) "Enter a valid email address." else "সঠিক ইমেইল ঠিকানা লিখুন।") }
+                                } else null,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
+                                singleLine = true,
+                                shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier
-                                    .padding(top = 1.dp)
-                                    .size(18.dp)
+                                    .fillMaxWidth()
+                                    .testTag("add_project_client_email_input")
                             )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = if (useEnglish) {
-                                    "Project details can be edited anytime from Project Settings (except the client mobile number)."
-                                } else {
-                                    "তথ্যসমূহ পরবর্তীতে প্রজেক্ট সেটিংস থেকে সংশোধন করা যাবে (ক্লায়েন্টের মোবাইল নম্বর ব্যতীত)।"
+
+                            OutlinedTextField(
+                                value = clientAddress,
+                                onValueChange = { clientAddress = it },
+                                label = { Text(if (useEnglish) "Client Contact Address (Optional)" else "ক্লায়েন্টের যোগাযোগের ঠিকানা (ঐচ্ছিক)") },
+                                placeholder = {
+                                    Text(
+                                        if (useEnglish) "House, Road, Area, City"
+                                        else "বাসা/অফিস নম্বর, রোড, এলাকা, শহর"
+                                    )
                                 },
-                                fontSize = 11.sp,
-                                lineHeight = 16.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                leadingIcon = { Icon(Icons.Default.Home, contentDescription = null) },
+                                minLines = 2,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("add_project_client_address_input")
                             )
                         }
                     }
                 }
 
-                Spacer(modifier = Modifier.height(8.dp))
+                // SECTION 4: Site Team & Special Notes (Optional, collapsible)
+                ProjectFormSectionCard(
+                    icon = Icons.Default.Engineering,
+                    title = if (useEnglish) "4. Site Team & Notes" else "৪. সাইট টিম ও বিশেষ নোট",
+                    subtitle = if (useEnglish) "Pre-assign supervisors and record handover instructions" else "শুরুতেই সুপারভাইজার নিয়োগ ও গুরুত্বপূর্ণ নির্দেশনা (ঐচ্ছিক)"
+                ) {
+                    val teamBadgeText = when {
+                        selectedSupervisorIds.isNotEmpty() -> {
+                            "${BanglaFormatter.toBanglaDigits(selectedSupervisorIds.size, useEnglishNums)} ${if (useEnglish) "sup" else "সুপারভাইজার"}"
+                        }
+                        projectNotes.isNotBlank() -> if (useEnglish) "Notes added" else "নোট যুক্ত"
+                        else -> if (useEnglish) "Optional" else "ঐচ্ছিক"
+                    }
+                    OptionalFieldsAccordionToggle(
+                        title = if (useEnglish) "Supervisors & Project Instructions" else "সুপারভাইজার নিয়োগ ও প্রজেক্ট নোট",
+                        subtitle = if (useEnglish) {
+                            "${activeSupervisors.size} active supervisors available"
+                        } else {
+                            "${BanglaFormatter.toBanglaDigits(activeSupervisors.size, useEnglishNums)} জন সক্রিয় সুপারভাইজার"
+                        },
+                        badgeText = teamBadgeText,
+                        isExpanded = showTeamAndNotesSection,
+                        onToggle = { showTeamAndNotesSection = !showTeamAndNotesSection },
+                        testTagName = "toggle_team_and_notes_section"
+                    )
+
+                    AnimatedVisibility(visible = showTeamAndNotesSection) {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            SupervisorAssignmentSection(
+                                supervisors = activeSupervisors,
+                                selectedSupervisorIds = selectedSupervisorIds,
+                                onToggleSupervisor = { id ->
+                                    selectedSupervisorIds = if (id in selectedSupervisorIds) {
+                                        selectedSupervisorIds - id
+                                    } else {
+                                        selectedSupervisorIds + id
+                                    }
+                                },
+                                useEnglish = useEnglish,
+                                useEnglishNums = useEnglishNums
+                            )
+
+                            OutlinedTextField(
+                                value = projectNotes,
+                                onValueChange = { projectNotes = it },
+                                label = { Text(if (useEnglish) "Project Notes / Instructions (Optional)" else "বিশেষ নির্দেশনা বা প্রজেক্ট নোট (ঐচ্ছিক)") },
+                                placeholder = {
+                                    Text(
+                                        if (useEnglish) "e.g., Soil test done, piling begins next week, RAJUK drawing attached"
+                                        else "যেমন: সয়েল টেস্ট সম্পন্ন, পাইলিং বা কাজের বিশেষ শর্তাবলী"
+                                    )
+                                },
+                                leadingIcon = { Icon(Icons.Default.EditNote, contentDescription = null) },
+                                minLines = 2,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("add_project_notes_input")
+                            )
+
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalAlignment = Alignment.Top
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Info,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier
+                                            .padding(top = 1.dp)
+                                            .size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = if (useEnglish) {
+                                            "Project details can be edited anytime from Project Settings (except the client mobile number)."
+                                        } else {
+                                            "তথ্যসমূহ পরবর্তীতে প্রজেক্ট সেটিংস থেকে সংশোধন করা যাবে (ক্লায়েন্টের মোবাইল নম্বর ব্যতীত)।"
+                                        },
+                                        fontSize = 11.sp,
+                                        lineHeight = 16.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
             }
         }
     }

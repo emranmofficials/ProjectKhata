@@ -28,7 +28,10 @@ jobs:
 
       - name: Accept Android SDK licenses
         run: |
-          yes | "${ANDROID_SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager" --licenses || true
+          SDK_DIR="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          if [ -x "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --licenses || true
+          fi
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -40,7 +43,11 @@ jobs:
           fi
 
       - name: Run unit tests
-        run: ./gradlew --no-configuration-cache --stacktrace :app:testDebugUnitTest
+        run: |
+          chmod +x ./gradlew
+          ./gradlew --no-configuration-cache --stacktrace :app:testDebugUnitTest
 
       - name: Assemble debug APK
-        run: ./gradlew --no-configuration-cache --stacktrace :app:assembleDebug
+        run: |
+          chmod +x ./gradlew
+          ./gradlew --no-configuration-cache --stacktrace :app:assembleDebug

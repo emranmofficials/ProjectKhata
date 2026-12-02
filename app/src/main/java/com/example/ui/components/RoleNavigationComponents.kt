@@ -272,7 +272,7 @@ fun WorkerBottomNavigation(
 }
 
 // =========================================================================
-// 4. CLIENT 4-TAB BOTTOM NAVIGATION (ক্লায়েন্ট ইন্টারফেস)
+// 4. CLIENT 5-TAB BOTTOM NAVIGATION (ক্লায়েন্ট ইন্টারফেস)
 // =========================================================================
 
 enum class ClientTab(
@@ -309,6 +309,13 @@ enum class ClientTab(
         selectedIcon = Icons.Filled.AccountBalanceWallet,
         unselectedIcon = Icons.Outlined.AccountBalanceWallet,
         testTagId = "client_nav_billing"
+    ),
+    PROFILE(
+        labelBn = "প্রোফাইল",
+        labelEn = "Profile",
+        selectedIcon = Icons.Filled.Person,
+        unselectedIcon = Icons.Outlined.Person,
+        testTagId = "client_nav_profile"
     )
 }
 

@@ -108,7 +108,8 @@ data class MemberDetails(
     val remainingDueWage: Double = (totalEarnedWage - totalPaidWage).coerceAtLeast(0.0),
     val attendanceHistory: List<WorkerAttendanceRecord> = emptyList(),
     val paymentHistory: List<WorkerPaymentRecord> = emptyList(),
-    val availableProjects: List<Pair<String, String>> = emptyList() // (projectId, projectName) for attendance filter
+    val availableProjects: List<Pair<String, String>> = emptyList(), // (projectId, projectName) for attendance filter
+    val uniqueCode: String = ""
 ) {
     /**
      * First character of the worker's name for the circular avatar fallback.

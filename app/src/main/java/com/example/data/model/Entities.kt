@@ -9,12 +9,16 @@ import androidx.room.PrimaryKey
 @Entity(tableName = "organizations")
 data class OrganizationEntity(
     @PrimaryKey val id: String = "org_1",
+    val uniqueCode: String = "",
+    val contractorUniqueCode: String = "",
     val name: String = "",
     val address: String = "",
     val phone: String = "",
     val contractorMobile: String = "",
     val contractorEmail: String = "",
     val contractorName: String = "",
+    val logoPhotoUrl: String? = null,
+    val contractorPhotoUrl: String? = null,
     val defaultGeofenceMeters: Int = 150,
     val showWorkerCountToClient: Boolean = false,
     val isSetupComplete: Boolean = false
@@ -74,6 +78,7 @@ data class ProjectEntity(
     val milestoneTerms: String = "",
     val dailyWorkerCountEstimate: Int = 0,
     val overtimeHourlyRate: Double = 0.0,
+    val uniqueCode: String = "",
     val createdAt: Long = System.currentTimeMillis()
 )
 
@@ -88,6 +93,8 @@ data class ClientEntity(
     val mobile: String, // Bangladeshi 11 digits
     val email: String = "",
     val address: String = "",
+    val profilePhotoUrl: String? = null,
+    val uniqueCode: String = "",
     val createdAt: Long = System.currentTimeMillis()
 )
 
@@ -130,10 +137,19 @@ data class WorkerEntity(
     val paymentMethodPreference: String = "ক্যাশ (Cash)",
     val paymentAccountNumber: String = "",
     val specialNotes: String = "",
+    val customDailyWage: Double? = null,
+    val customHourlyOvertimeRate: Double? = null,
     val defaultPasswordRule: String = "মোবাইলের শেষ ৬ সংখ্যা",
     val assignedProjectIds: String = "", // Comma-separated project IDs
+    val uniqueCode: String = "",
     val createdAt: Long = System.currentTimeMillis()
-)
+) {
+    fun effectiveDailyWage(designation: DesignationEntity?): Double =
+        customDailyWage?.takeIf { it > 0.0 } ?: designation?.dailyWage ?: 800.0
+
+    fun effectiveOvertimeRate(designation: DesignationEntity?): Double =
+        customHourlyOvertimeRate?.takeIf { it >= 0.0 } ?: designation?.hourlyOvertimeRate ?: 120.0
+}
 
 /**
  * CT-08, CT-10, CT-11: Daily Attendance and Activity Work Log
@@ -332,6 +348,7 @@ data class AuthAccountEntity(
     val passwordHash: String,
     val mustChangePassword: Boolean = false,
     val isActive: Boolean = true,
+    val uniqueCode: String = "",
     val createdAt: Long = System.currentTimeMillis()
 )
 

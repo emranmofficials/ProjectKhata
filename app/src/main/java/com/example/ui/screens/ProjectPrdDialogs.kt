@@ -559,7 +559,7 @@ fun ContractorDailyAttendanceDialog(
                                                 fontWeight = FontWeight.Bold
                                             )
                                             Text(
-                                                text = "${desig?.nameBengali ?: "-"} • ${BanglaFormatter.formatTaka(desig?.dailyWage ?: 800.0, useEnglishNums)}/দিন",
+                                                text = "${desig?.nameBengali ?: "-"} • ${BanglaFormatter.formatTaka(worker.effectiveDailyWage(desig), useEnglishNums)}/দিন",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )

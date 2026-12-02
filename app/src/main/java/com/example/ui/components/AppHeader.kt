@@ -77,7 +77,7 @@ fun AppHeader(
                     contentAlignment = Alignment.Center
                 ) {
                     Image(
-                        painter = painterResource(id = R.drawable.app_logo_icon_1793904556653),
+                        painter = painterResource(id = R.drawable.project_khata_logo),
                         contentDescription = "প্রজেক্ট খাতা লোগো",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()

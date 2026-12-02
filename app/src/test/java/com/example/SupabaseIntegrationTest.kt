@@ -49,6 +49,8 @@ class SupabaseIntegrationTest {
     fun testOrganizationAndProjectRoundTripMapping() {
         val org = OrganizationEntity(
             id = "org_1",
+            uniqueCode = "ORG-1001",
+            contractorUniqueCode = "CTR-1001",
             name = "রহমান কনস্ট্রাকশন",
             address = "মিরপুর-১০, ঢাকা",
             phone = "01712345678",
@@ -98,7 +100,10 @@ class SupabaseIntegrationTest {
             isActive = true,
             hasLoggedIn = true,
             bloodGroup = "O+",
-            assignedProjectIds = "proj_001,proj_002"
+            customDailyWage = 1050.0,
+            customHourlyOvertimeRate = 150.0,
+            assignedProjectIds = "proj_001,proj_002",
+            uniqueCode = "WRK-101"
         )
         assertEquals(worker, worker.toRemoteDto("org_1").toEntity())
 

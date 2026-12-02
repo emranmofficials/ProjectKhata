@@ -34,7 +34,7 @@ import kotlinx.coroutines.withContext
         com.example.data.local.Project::class,
         com.example.data.local.Worker::class
     ],
-    version = 12,
+    version = 15,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -63,23 +63,40 @@ abstract class AppDatabase : RoomDatabase() {
         }
 
         /**
-         * Ensures only standard construction job designations exist on a clean install
-         * so contractors can immediately register workers/supervisors.
+         * Ensures standard construction job designations exist on a clean install
+         * so contractors can immediately register workers/supervisors across all trades.
          * Contains ZERO demo users, projects, clients, attendance, or financial records.
          */
         suspend fun ensureDefaultDesignations(dao: ProjectKhataDao) {
             initMutex.withLock {
                 withContext(Dispatchers.IO) {
-                    if (dao.getDesignationCountSync() == 0) {
-                        val defaultDesignations = listOf(
-                            DesignationEntity("desig_1", "হেড মিস্ত্রি / ফোরম্যান", "Head Mason / Foreman", 1100.0, 160.0, 0.5),
-                            DesignationEntity("desig_2", "রাজমিস্ত্রি (Mason)", "Mason", 950.0, 140.0, 0.5),
-                            DesignationEntity("desig_3", "রডবাইন্ডার (Rod Binder)", "Rod Binder", 900.0, 130.0, 0.5),
-                            DesignationEntity("desig_4", "শাটারিং কার্পেন্টার", "Shuttering Carpenter", 950.0, 140.0, 0.5),
-                            DesignationEntity("desig_5", "জোগালি / হেল্পার", "Helper", 650.0, 90.0, 0.5),
-                            DesignationEntity("desig_6", "সাইট সুপারভাইজার", "Site Supervisor", 1300.0, 180.0, 0.5)
-                        )
+                    val defaultDesignations = listOf(
+                        DesignationEntity("desig_1", "হেড মিস্ত্রি / ফোরম্যান", "Head Mason / Foreman", 1200.0, 170.0, 0.5),
+                        DesignationEntity("desig_2", "সিনিয়র রাজমিস্ত্রি", "Senior Mason", 1050.0, 150.0, 0.5),
+                        DesignationEntity("desig_3", "রাজমিস্ত্রি (Mason)", "Mason", 950.0, 140.0, 0.5),
+                        DesignationEntity("desig_4", "রডবাইন্ডার / রড মিস্ত্রি", "Rod Binder", 900.0, 130.0, 0.5),
+                        DesignationEntity("desig_5", "শাটারিং কার্পেন্টার", "Shuttering Carpenter", 950.0, 140.0, 0.5),
+                        DesignationEntity("desig_6", "জোগালি / হেল্পার", "Helper", 650.0, 90.0, 0.5),
+                        DesignationEntity("desig_7", "ইলেকট্রিশিয়ান", "Electrician", 1000.0, 150.0, 0.5),
+                        DesignationEntity("desig_8", "প্লাম্বার / স্যানিটারি মিস্ত্রি", "Plumber", 1000.0, 150.0, 0.5),
+                        DesignationEntity("desig_9", "টাইলস মিস্ত্রি", "Tiles Mason", 1050.0, 150.0, 0.5),
+                        DesignationEntity("desig_10", "পেইন্টার / রঙ মিস্ত্রি", "Painter", 850.0, 120.0, 0.5),
+                        DesignationEntity("desig_11", "গ্রিল ও ওয়েল্ডিং মিস্ত্রি", "Welder / Grill Maker", 950.0, 140.0, 0.5),
+                        DesignationEntity("desig_12", "থাই-অ্যালুমিনিয়াম মিস্ত্রি", "Thai-Aluminum Fitter", 1000.0, 150.0, 0.5),
+                        DesignationEntity("desig_13", "মাটি কাটা ও ঢালাই শ্রমিক", "Earthwork & Casting Labor", 700.0, 100.0, 0.5),
+                        DesignationEntity("desig_14", "সাইট সুপারভাইজার", "Site Supervisor", 1300.0, 180.0, 0.5),
+                        DesignationEntity("desig_15", "সহকারী সুপারভাইজার", "Assistant Supervisor", 1000.0, 140.0, 0.5)
+                    )
+                    val existingCount = dao.getDesignationCountSync()
+                    if (existingCount == 0) {
                         defaultDesignations.forEach { dao.insertDesignation(it) }
+                    } else {
+                        // Top up newly introduced standard designations (desig_7..desig_15) on existing installs
+                        defaultDesignations.drop(6).forEach { desig ->
+                            if (dao.getDesignationById(desig.id) == null) {
+                                dao.insertDesignation(desig)
+                            }
+                        }
                     }
                 }
             }

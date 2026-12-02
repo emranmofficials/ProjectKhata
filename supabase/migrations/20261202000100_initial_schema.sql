@@ -19,12 +19,16 @@ $$;
 CREATE TABLE IF NOT EXISTS public.organizations (
     id TEXT PRIMARY KEY,
     owner_user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+    unique_code TEXT NOT NULL DEFAULT '',
+    contractor_unique_code TEXT NOT NULL DEFAULT '',
     name TEXT NOT NULL DEFAULT '',
     address TEXT NOT NULL DEFAULT '',
     phone TEXT NOT NULL DEFAULT '',
     contractor_mobile TEXT NOT NULL DEFAULT '',
     contractor_email TEXT NOT NULL DEFAULT '',
     contractor_name TEXT NOT NULL DEFAULT '',
+    logo_photo_url TEXT,
+    contractor_photo_url TEXT,
     default_geofence_meters INTEGER NOT NULL DEFAULT 150,
     show_worker_count_to_client BOOLEAN NOT NULL DEFAULT FALSE,
     is_setup_complete BOOLEAN NOT NULL DEFAULT FALSE,
@@ -57,6 +61,8 @@ CREATE TABLE IF NOT EXISTS public.clients (
     mobile TEXT NOT NULL,
     email TEXT NOT NULL DEFAULT '',
     address TEXT NOT NULL DEFAULT '',
+    profile_photo_url TEXT,
+    unique_code TEXT NOT NULL DEFAULT '',
     created_at BIGINT NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     PRIMARY KEY (organization_id, id)
@@ -103,6 +109,7 @@ CREATE TABLE IF NOT EXISTS public.projects (
     milestone_terms TEXT NOT NULL DEFAULT '',
     daily_worker_count_estimate INTEGER NOT NULL DEFAULT 0,
     overtime_hourly_rate DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+    unique_code TEXT NOT NULL DEFAULT '',
     created_at BIGINT NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     PRIMARY KEY (organization_id, id)
@@ -132,8 +139,11 @@ CREATE TABLE IF NOT EXISTS public.workers (
     payment_method_preference TEXT NOT NULL DEFAULT 'ক্যাশ (Cash)',
     payment_account_number TEXT NOT NULL DEFAULT '',
     special_notes TEXT NOT NULL DEFAULT '',
+    custom_daily_wage DOUBLE PRECISION,
+    custom_hourly_overtime_rate DOUBLE PRECISION,
     default_password_rule TEXT NOT NULL DEFAULT 'মোবাইলের শেষ ৬ সংখ্যা',
     assigned_project_ids TEXT NOT NULL DEFAULT '',
+    unique_code TEXT NOT NULL DEFAULT '',
     created_at BIGINT NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     PRIMARY KEY (organization_id, id)
@@ -309,6 +319,7 @@ CREATE TABLE IF NOT EXISTS public.auth_accounts (
     password_hash TEXT NOT NULL,
     must_change_password BOOLEAN NOT NULL DEFAULT FALSE,
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    unique_code TEXT NOT NULL DEFAULT '',
     created_at BIGINT NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     PRIMARY KEY (organization_id, id)

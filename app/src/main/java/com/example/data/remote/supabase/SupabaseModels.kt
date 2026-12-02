@@ -134,12 +134,16 @@ data class SupabaseErrorDto(
 data class RemoteOrganizationDto(
     @Json(name = "id") val id: String,
     @Json(name = "owner_user_id") val ownerUserId: String,
+    @Json(name = "unique_code") val uniqueCode: String = "",
+    @Json(name = "contractor_unique_code") val contractorUniqueCode: String = "",
     @Json(name = "name") val name: String = "",
     @Json(name = "address") val address: String = "",
     @Json(name = "phone") val phone: String = "",
     @Json(name = "contractor_mobile") val contractorMobile: String = "",
     @Json(name = "contractor_email") val contractorEmail: String = "",
     @Json(name = "contractor_name") val contractorName: String = "",
+    @Json(name = "logo_photo_url") val logoPhotoUrl: String? = null,
+    @Json(name = "contractor_photo_url") val contractorPhotoUrl: String? = null,
     @Json(name = "default_geofence_meters") val defaultGeofenceMeters: Int = 150,
     @Json(name = "show_worker_count_to_client") val showWorkerCountToClient: Boolean = false,
     @Json(name = "is_setup_complete") val isSetupComplete: Boolean = false
@@ -153,6 +157,8 @@ data class RemoteClientDto(
     @Json(name = "mobile") val mobile: String,
     @Json(name = "email") val email: String = "",
     @Json(name = "address") val address: String = "",
+    @Json(name = "profile_photo_url") val profilePhotoUrl: String? = null,
+    @Json(name = "unique_code") val uniqueCode: String = "",
     @Json(name = "created_at") val createdAt: Long
 )
 
@@ -195,6 +201,7 @@ data class RemoteProjectDto(
     @Json(name = "milestone_terms") val milestoneTerms: String = "",
     @Json(name = "daily_worker_count_estimate") val dailyWorkerCountEstimate: Int = 0,
     @Json(name = "overtime_hourly_rate") val overtimeHourlyRate: Double = 0.0,
+    @Json(name = "unique_code") val uniqueCode: String = "",
     @Json(name = "created_at") val createdAt: Long
 )
 
@@ -222,8 +229,11 @@ data class RemoteWorkerDto(
     @Json(name = "payment_method_preference") val paymentMethodPreference: String = "ক্যাশ (Cash)",
     @Json(name = "payment_account_number") val paymentAccountNumber: String = "",
     @Json(name = "special_notes") val specialNotes: String = "",
+    @Json(name = "custom_daily_wage") val customDailyWage: Double? = null,
+    @Json(name = "custom_hourly_overtime_rate") val customHourlyOvertimeRate: Double? = null,
     @Json(name = "default_password_rule") val defaultPasswordRule: String = "মোবাইলের শেষ ৬ সংখ্যা",
     @Json(name = "assigned_project_ids") val assignedProjectIds: String = "",
+    @Json(name = "unique_code") val uniqueCode: String = "",
     @Json(name = "created_at") val createdAt: Long
 )
 
@@ -379,6 +389,7 @@ data class RemoteAuthAccountDto(
     @Json(name = "password_hash") val passwordHash: String,
     @Json(name = "must_change_password") val mustChangePassword: Boolean = false,
     @Json(name = "is_active") val isActive: Boolean = true,
+    @Json(name = "unique_code") val uniqueCode: String = "",
     @Json(name = "created_at") val createdAt: Long
 )
 

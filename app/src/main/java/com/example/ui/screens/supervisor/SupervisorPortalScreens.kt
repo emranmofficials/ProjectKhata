@@ -39,13 +39,20 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.border
 import com.example.data.model.*
+import com.example.data.repository.ProjectKhataRepository
 import com.example.ui.components.AnimatedElevatedCard
 import com.example.ui.components.StatusChip
+import com.example.ui.screens.profile.ChangePasswordModal
+import com.example.ui.screens.profile.UniqueIdBadge
+import com.example.ui.screens.profile.WorkerOrSupervisorDetailedProfileScreen
 import com.example.ui.theme.*
 import com.example.ui.viewmodel.ContractorViewModel
 import com.example.ui.viewmodel.UiState
 import com.example.util.BanglaFormatter
+import com.example.util.WorkerProfileAvatar
+import com.example.util.effectiveUniqueCode
 import java.util.Calendar
 
 private val SupervisorBrand = AppRole.SUPERVISOR.accentColor
@@ -139,17 +146,34 @@ fun SupervisorHomeScreen(
                                 )
                             }
                             Spacer(modifier = Modifier.width(8.dp))
-                            Surface(
-                                color = Color.White.copy(alpha = 0.16f),
-                                shape = RoundedCornerShape(10.dp)
-                            ) {
-                                Text(
-                                    text = if (useEnglish) "Supervisor" else "সুপারভাইজার",
-                                    color = Color.White,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                )
+                            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Surface(
+                                    color = Color.White.copy(alpha = 0.16f),
+                                    shape = RoundedCornerShape(10.dp)
+                                ) {
+                                    Text(
+                                        text = if (useEnglish) "Supervisor" else "সুপারভাইজার",
+                                        color = Color.White,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                    )
+                                }
+                                supervisor?.let { sup ->
+                                    Surface(
+                                        color = Color.White.copy(alpha = 0.14f),
+                                        shape = RoundedCornerShape(8.dp)
+                                    ) {
+                                        Text(
+                                            text = sup.effectiveUniqueCode(),
+                                            color = Color(0xFFCCFBF1),
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
                             }
                         }
 
@@ -285,6 +309,12 @@ fun SupervisorHomeScreen(
                                 }
                             )
                         }
+                        UniqueIdBadge(
+                            code = project.effectiveUniqueCode(),
+                            compact = true,
+                            accentColor = accent,
+                            useEnglish = useEnglish
+                        )
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             Icon(Icons.Default.Place, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
                             Text(
@@ -459,7 +489,11 @@ fun SupervisorAttendanceScreen(
 
     var entryDate by rememberSaveable { mutableStateOf(BanglaFormatter.todayIsoDate()) }
     var workNote by rememberSaveable { mutableStateOf("") }
+    var backdatedReason by rememberSaveable { mutableStateOf("") }
     var isWithinGeofence by rememberSaveable { mutableStateOf(true) }
+
+    val backdatedDays = remember(entryDate) { BanglaFormatter.computeBackdatedDays(entryDate) }
+    val isBackdated = backdatedDays > 0
 
     val workerStatusMap = remember { mutableStateMapOf<String, AttendanceStatus>() }
     val workerOtMap = remember { mutableStateMapOf<String, Int>() }
@@ -481,8 +515,8 @@ fun SupervisorAttendanceScreen(
     val absentCount = activeLaborers.count { workerStatusMap[it.id] == AttendanceStatus.ABSENT }
     val estimatedDailyWage = activeLaborers.sumOf { w ->
         val d = designationsById[w.designationId]
-        val daily = d?.dailyWage ?: 800.0
-        val otRate = d?.hourlyOvertimeRate ?: 100.0
+        val daily = w.effectiveDailyWage(d)
+        val otRate = w.effectiveOvertimeRate(d)
         val st = workerStatusMap[w.id] ?: AttendanceStatus.PRESENT
         val ot = if (st == AttendanceStatus.ABSENT) 0 else (workerOtMap[w.id] ?: 0)
         val base = when (st) {
@@ -686,6 +720,35 @@ fun SupervisorAttendanceScreen(
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
+                    if (isBackdated) {
+                        StatusChip(
+                            text = if (useEnglish) {
+                                "Backdated ($backdatedDays days earlier) — Contractor approval required"
+                            } else {
+                                "${BanglaFormatter.toBanglaDigits(backdatedDays, useEnglishNums)} দিন পূর্বের ব্যাকডেটেড এন্ট্রি — ঠিকাদারের অনুমোদন লাগবে"
+                            },
+                            backgroundColor = StatusWarningBg,
+                            textColor = StatusWarning,
+                            modifier = Modifier.testTag("sup_backdated_warning_chip")
+                        )
+                        OutlinedTextField(
+                            value = backdatedReason,
+                            onValueChange = { backdatedReason = it },
+                            label = { Text(if (useEnglish) "Reason for Backdated Entry *" else "ব্যাকডেটেড এন্ট্রির কারণ *") },
+                            placeholder = {
+                                Text(
+                                    if (useEnglish) "e.g., Network issue on site yesterday"
+                                    else "যেমন: গতকাল সাইটে নেটওয়ার্ক না থাকায় আজ জমা দেওয়া হচ্ছে"
+                                )
+                            },
+                            singleLine = true,
+                            isError = backdatedReason.trim().length < 3,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("sup_backdated_reason_input")
+                        )
+                    }
                 }
             }
         }
@@ -728,7 +791,7 @@ fun SupervisorAttendanceScreen(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "${desig?.nameBengali ?: "শ্রমিক"} • ৳ ${BanglaFormatter.toBanglaDigits(desig?.dailyWage?.toInt() ?: 800, useEnglishNums)}/দিন",
+                                    text = "${desig?.nameBengali ?: "শ্রমিক"} • ৳ ${BanglaFormatter.toBanglaDigits(worker.effectiveDailyWage(desig).toInt(), useEnglishNums)}/দিন",
                                     fontSize = 12.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
@@ -818,10 +881,17 @@ fun SupervisorAttendanceScreen(
                         note = workNote,
                         isWithinGeofence = isWithinGeofence,
                         workerMarks = marks,
-                        onSuccess = { workNote = "" }
+                        backdatedReason = backdatedReason,
+                        onSuccess = {
+                            workNote = ""
+                            backdatedReason = ""
+                        }
                     )
                 },
-                enabled = selectedProjectId.isNotBlank() && activeLaborers.isNotEmpty() && supervisor != null,
+                enabled = selectedProjectId.isNotBlank() &&
+                    activeLaborers.isNotEmpty() &&
+                    supervisor != null &&
+                    (!isBackdated || backdatedReason.trim().length >= 3),
                 colors = ButtonDefaults.buttonColors(containerColor = SupervisorBrand, contentColor = Color.White),
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
@@ -832,7 +902,12 @@ fun SupervisorAttendanceScreen(
                 Icon(Icons.Default.CloudDone, contentDescription = null)
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = if (useEnglish) "Submit Daily Attendance" else "আজকের হাজিরা সংরক্ষণ ও জমা দিন",
+                    text = when {
+                        isBackdated && useEnglish -> "Submit Backdated Attendance"
+                        isBackdated -> "ব্যাকডেটেড হাজিরা অনুমোদনের জন্য জমা দিন"
+                        useEnglish -> "Submit Daily Attendance"
+                        else -> "আজকের হাজিরা সংরক্ষণ ও জমা দিন"
+                    },
                     fontWeight = FontWeight.Bold,
                     fontSize = 15.sp
                 )
@@ -1238,6 +1313,7 @@ fun SupervisorProfileScreen(
     supervisor: WorkerEntity?,
     viewModel: ContractorViewModel,
     onOpenRoleSwitcher: () -> Unit,
+    onOpenOrganizationProfile: () -> Unit = {},
     listState: LazyListState = rememberLazyListState(),
     modifier: Modifier = Modifier
 ) {
@@ -1246,8 +1322,31 @@ fun SupervisorProfileScreen(
     val useEnglish = uiState.isEnglishLanguage
     val useEnglishNums = uiState.isEnglishNumerals
     val accent = AppRole.SUPERVISOR.adaptiveAccent()
-    val assignedCount = remember(supervisor) {
-        supervisor?.assignedProjectIds?.split(",")?.map { it.trim() }?.count { it.isNotEmpty() } ?: 0
+    val assignedProjects = remember(uiState.projects, supervisor) {
+        val ids = supervisor?.assignedProjectIds?.split(",")?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
+        uiState.projects.filter { it.id in ids }
+    }
+    val assignedCount = assignedProjects.size
+    var showDetailedProfile by rememberSaveable { mutableStateOf(false) }
+
+    val memberDetails = remember(
+        supervisor,
+        uiState.designations,
+        uiState.projects,
+        uiState.attendances,
+        uiState.payments,
+        uiState.paymentAllocations
+    ) {
+        supervisor?.let {
+            ProjectKhataRepository.buildMemberDetails(
+                worker = it,
+                designations = uiState.designations,
+                projects = uiState.projects,
+                attendances = uiState.attendances,
+                payments = uiState.payments,
+                allocations = uiState.paymentAllocations
+            )
+        }
     }
 
     LazyColumn(
@@ -1272,16 +1371,16 @@ fun SupervisorProfileScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(54.dp)
-                                .clip(CircleShape)
-                                .background(SupervisorBrand),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(Icons.Default.SupervisorAccount, contentDescription = null, tint = Color.White, modifier = Modifier.size(28.dp))
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
+                        WorkerProfileAvatar(
+                            name = supervisor?.name ?: "সু",
+                            photoPathOrUri = supervisor?.profilePhotoUrl,
+                            size = 58.dp,
+                            backgroundColor = SupervisorBrand,
+                            contentColor = Color.White,
+                            fallbackTextSize = 22.sp,
+                            modifier = Modifier.border(2.dp, accent, CircleShape)
+                        )
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Text(
                                 text = supervisor?.name ?: "সুপারভাইজার",
                                 fontWeight = FontWeight.Bold,
@@ -1298,6 +1397,56 @@ fun SupervisorProfileScreen(
                                 fontSize = 12.sp,
                                 color = accent,
                                 fontWeight = FontWeight.SemiBold
+                            )
+                            supervisor?.let { sup ->
+                                UniqueIdBadge(
+                                    code = sup.effectiveUniqueCode(),
+                                    accentColor = accent,
+                                    useEnglish = useEnglish
+                                )
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (memberDetails != null) {
+                            FilledTonalButton(
+                                onClick = { showDetailedProfile = true },
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("sup_detailed_profile_btn")
+                            ) {
+                                Icon(Icons.Default.Badge, contentDescription = null, modifier = Modifier.size(17.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = if (useEnglish) "Full Profile" else "বিস্তারিত প্রোফাইল",
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        Button(
+                            onClick = onOpenOrganizationProfile,
+                            colors = ButtonDefaults.buttonColors(containerColor = SupervisorBrand, contentColor = Color.White),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("sup_org_profile_btn")
+                        ) {
+                            Icon(Icons.Default.Business, contentDescription = null, modifier = Modifier.size(17.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (useEnglish) "Org Profile" else "প্রতিষ্ঠানের প্রোফাইল",
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -1327,7 +1476,7 @@ fun SupervisorProfileScreen(
             }
         }
 
-        if (supervisors.size > 1) {
+        if (uiState.currentAccount?.role == AppRole.CONTRACTOR && supervisors.size > 1) {
             item {
                 Card(
                     shape = RoundedCornerShape(14.dp),
@@ -1367,6 +1516,28 @@ fun SupervisorProfileScreen(
                 viewModel = viewModel,
                 brandColor = SupervisorBrand,
                 onOpenRoleSwitcher = onOpenRoleSwitcher
+            )
+        }
+    }
+
+    if (showDetailedProfile && memberDetails != null) {
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = { showDetailedProfile = false },
+            properties = androidx.compose.ui.window.DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false
+            )
+        ) {
+            WorkerOrSupervisorDetailedProfileScreen(
+                uiState = uiState,
+                member = memberDetails,
+                assignedProjects = assignedProjects,
+                accentColor = accent,
+                onBack = { showDetailedProfile = false },
+                onOpenOrganizationProfile = {
+                    showDetailedProfile = false
+                    onOpenOrganizationProfile()
+                }
             )
         }
     }
@@ -1421,6 +1592,8 @@ internal fun RoleDisplaySettingsCard(
 ) {
     val useEnglish = uiState.isEnglishLanguage
     var showLogoutDialog by remember { mutableStateOf(false) }
+    var showChangePasswordModal by remember { mutableStateOf(false) }
+    val isContractor = uiState.currentAccount?.role == AppRole.CONTRACTOR
 
     Card(
         shape = RoundedCornerShape(14.dp),
@@ -1477,20 +1650,42 @@ internal fun RoleDisplaySettingsCard(
                 Switch(checked = uiState.isEnglishNumerals, onCheckedChange = { viewModel.toggleNumerals() })
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Button(
-                onClick = onOpenRoleSwitcher,
-                colors = ButtonDefaults.buttonColors(containerColor = brandColor, contentColor = Color.White),
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-            ) {
-                Icon(Icons.Default.SwitchAccount, contentDescription = null)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = if (useEnglish) "Switch App Role (4 Roles)" else "অন্য রোলে সুইচ করুন (৪টি ইন্টারফেস)",
-                    fontWeight = FontWeight.Bold
-                )
+            if (!isContractor && uiState.currentAccount != null) {
+                OutlinedButton(
+                    onClick = { showChangePasswordModal = true },
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, brandColor.copy(alpha = 0.6f)),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = brandColor),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("portal_change_password_button")
+                ) {
+                    Icon(Icons.Default.LockReset, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = if (useEnglish) "Change Password" else "পাসওয়ার্ড পরিবর্তন করুন",
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+            if (isContractor) {
+                Button(
+                    onClick = onOpenRoleSwitcher,
+                    colors = ButtonDefaults.buttonColors(containerColor = brandColor, contentColor = Color.White),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("portal_role_switcher_button")
+                ) {
+                    Icon(Icons.Default.SwitchAccount, contentDescription = null)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = if (useEnglish) "Switch App Role (4 Roles)" else "অন্য রোলে সুইচ করুন (৪টি ইন্টারফেস)",
+                        fontWeight = FontWeight.Bold
+                    )
+                }
             }
             OutlinedButton(
                 onClick = { showLogoutDialog = true },
@@ -1510,6 +1705,17 @@ internal fun RoleDisplaySettingsCard(
                 )
             }
         }
+    }
+
+    if (showChangePasswordModal) {
+        ChangePasswordModal(
+            useEnglish = useEnglish,
+            onDismiss = { showChangePasswordModal = false },
+            onSubmit = { newPwd ->
+                viewModel.changeAccountPassword(newPwd)
+                showChangePasswordModal = false
+            }
+        )
     }
 
     if (showLogoutDialog) {
