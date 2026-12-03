@@ -81,8 +81,7 @@ class SupabaseClient(
         val rootReq = Request.Builder()
             .url(restRootUrl)
             .get()
-            .addHeader("apikey", config.anonKey)
-            .addHeader("Authorization", "Bearer ${config.anonKey}")
+            .addAnonOrUserAuthHeaders(config.anonKey)
             .build()
 
         try {
@@ -105,8 +104,7 @@ class SupabaseClient(
             val schemaCheckReq = Request.Builder()
                 .url("${config.normalizedUrl}/rest/v1/organizations?select=id&limit=1")
                 .get()
-                .addHeader("apikey", config.anonKey)
-                .addHeader("Authorization", "Bearer ${configStore.getAccessToken() ?: config.anonKey}")
+                .addAnonOrUserAuthHeaders(config.anonKey, configStore.getAccessToken())
                 .build()
 
             httpClient.newCall(schemaCheckReq).execute().use { schemaResp ->
@@ -395,8 +393,7 @@ class SupabaseClient(
             val saltReq = Request.Builder()
                 .url("${config.normalizedUrl}/rest/v1/rpc/lookup_member_salt")
                 .post(saltJson.toRequestBody(jsonMediaType))
-                .addHeader("apikey", config.anonKey)
-                .addHeader("Authorization", "Bearer ${config.anonKey}")
+                .addAnonOrUserAuthHeaders(config.anonKey)
                 .addHeader("Content-Type", "application/json")
                 .build()
 
@@ -438,8 +435,7 @@ class SupabaseClient(
             val pullReq = Request.Builder()
                 .url("${config.normalizedUrl}/rest/v1/rpc/authenticate_member_and_pull")
                 .post(pullJson.toRequestBody(jsonMediaType))
-                .addHeader("apikey", config.anonKey)
-                .addHeader("Authorization", "Bearer ${config.anonKey}")
+                .addAnonOrUserAuthHeaders(config.anonKey)
                 .addHeader("Content-Type", "application/json")
                 .build()
 
@@ -510,8 +506,7 @@ class SupabaseClient(
         val req = Request.Builder()
             .url("${config.normalizedUrl}/rest/v1/rpc/update_member_password_rpc")
             .post(json.toRequestBody(jsonMediaType))
-            .addHeader("apikey", config.anonKey)
-            .addHeader("Authorization", "Bearer ${config.anonKey}")
+            .addAnonOrUserAuthHeaders(config.anonKey)
             .addHeader("Content-Type", "application/json")
             .build()
 
@@ -651,6 +646,19 @@ class SupabaseClient(
         } catch (e: Exception) {
             Result.failure(e)
         }
+    }
+
+    private fun Request.Builder.addAnonOrUserAuthHeaders(
+        anonKey: String,
+        userAccessToken: String? = null
+    ): Request.Builder {
+        addHeader("apikey", anonKey)
+        val bearerToken = userAccessToken?.takeIf { it.isNotBlank() }
+            ?: anonKey.takeUnless { it.startsWith("sb_publishable_") }
+        if (!bearerToken.isNullOrBlank()) {
+            addHeader("Authorization", "Bearer $bearerToken")
+        }
+        return this
     }
 
     private fun parseError(rawBody: String): SupabaseErrorDto {

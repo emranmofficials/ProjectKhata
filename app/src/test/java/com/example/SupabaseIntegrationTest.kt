@@ -251,6 +251,34 @@ class SupabaseIntegrationTest {
         assertEquals("সুপারভাইজার করিম", payload.account?.fullName)
     }
 
+    @Test
+    fun testPublishableKeyOmitsBearerHeaderUntilUserSessionExists() = runTest {
+        val fakeStore = InMemorySupabaseConfigStore(
+            url = "https://demo.supabase.co",
+            anonKey = "sb_publishable_example_key_12345"
+        )
+        var capturedAuthHeader: String? = "UNSET"
+        var capturedApiKeyHeader: String? = null
+        val mockHttp = OkHttpClient.Builder().addInterceptor { chain ->
+            val req = chain.request()
+            capturedAuthHeader = req.header("Authorization")
+            capturedApiKeyHeader = req.header("apikey")
+            Response.Builder()
+                .request(req)
+                .protocol(Protocol.HTTP_1_1)
+                .code(200)
+                .message("OK")
+                .body("[]".toResponseBody("application/json".toMediaType()))
+                .build()
+        }.build()
+
+        val client = SupabaseClient(configStore = fakeStore, httpClient = mockHttp)
+        val conn = client.testConnection()
+        assertTrue(conn is SupabaseConnectionResult.Connected)
+        assertEquals("sb_publishable_example_key_12345", capturedApiKeyHeader)
+        assertNull(capturedAuthHeader)
+    }
+
     private fun mockOkHttp(handler: (String, String) -> Pair<Int, String>): OkHttpClient {
         val interceptor = Interceptor { chain ->
             val req = chain.request()
