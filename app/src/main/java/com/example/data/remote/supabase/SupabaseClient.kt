@@ -77,15 +77,15 @@ class SupabaseClient(
             )
         }
 
-        val restRootUrl = "${config.normalizedUrl}/rest/v1/"
-        val rootReq = Request.Builder()
-            .url(restRootUrl)
+        val authSettingsUrl = "${config.normalizedUrl}/auth/v1/settings"
+        val authSettingsReq = Request.Builder()
+            .url(authSettingsUrl)
             .get()
             .addAnonOrUserAuthHeaders(config.anonKey)
             .build()
 
         try {
-            httpClient.newCall(rootReq).execute().use { response ->
+            httpClient.newCall(authSettingsReq).execute().use { response ->
                 if (response.code == 401 || response.code == 403) {
                     return@withContext SupabaseConnectionResult.Error(
                         messageBn = "Supabase Anon Key সঠিক নয় (HTTP ${response.code})।",
@@ -95,7 +95,7 @@ class SupabaseClient(
                 if (!response.isSuccessful) {
                     return@withContext SupabaseConnectionResult.Error(
                         messageBn = "Supabase সার্ভারে সংযোগ ব্যর্থ (HTTP ${response.code})।",
-                        messageEn = "Failed to reach Supabase REST endpoint (HTTP ${response.code})."
+                        messageEn = "Failed to reach Supabase Auth endpoint (HTTP ${response.code})."
                     )
                 }
             }
@@ -108,6 +108,12 @@ class SupabaseClient(
                 .build()
 
             httpClient.newCall(schemaCheckReq).execute().use { schemaResp ->
+                if (schemaResp.code == 401 || schemaResp.code == 403) {
+                    return@withContext SupabaseConnectionResult.Error(
+                        messageBn = "Supabase Anon Key বা সেশন সঠিক নয় (HTTP ${schemaResp.code})।",
+                        messageEn = "Invalid Supabase Anon Key or session (HTTP ${schemaResp.code})."
+                    )
+                }
                 val bodyStr = schemaResp.body?.string().orEmpty()
                 val schemaMissing = schemaResp.code == 404 ||
                     bodyStr.contains("PGRST205") ||

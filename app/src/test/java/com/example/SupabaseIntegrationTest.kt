@@ -176,7 +176,7 @@ class SupabaseIntegrationTest {
         )
         val mockHttp = mockOkHttp { path, _ ->
             when {
-                path == "/rest/v1/" -> 200 to "{}"
+                path == "/auth/v1/settings" -> 200 to "{}"
                 path.startsWith("/rest/v1/organizations") -> 200 to "[]"
                 path == "/auth/v1/token?grant_type=password" -> 200 to """
                     {
@@ -209,7 +209,7 @@ class SupabaseIntegrationTest {
         )
         val mockHttp = mockOkHttp { path, _ ->
             when {
-                path == "/rest/v1/" -> 200 to "{}"
+                path == "/auth/v1/settings" -> 200 to "{}"
                 path.startsWith("/rest/v1/organizations") ->
                     404 to """{"code":"PGRST205","message":"Could not find the table 'public.organizations'"}"""
                 path == "/rest/v1/rpc/lookup_member_salt" ->
